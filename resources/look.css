@@ -91,6 +91,34 @@ window.look .card-title { font-weight: 700; font-size: 1.0em; color: #ffffff; }
 window.look .card-big { font-size: 1.6em; font-weight: 800; color: #ffffff; }
 window.look .card-sub { font-size: 0.88em; color: rgba(244,241,251,0.65); }
 
+/* The news column and a story's card. */
+window.look .news-column { padding: 20px 28px 36px 28px; }
+window.look .news-status {
+  background-color: rgba(0,0,0,0.28); border-radius: 10px; padding: 8px 14px;
+  font-weight: 600; color: #ffffff;
+}
+window.look .scoop { padding: 18px 20px 14px 20px; }
+window.look .scoop-headline { font-size: 1.3em; font-weight: 800; color: #ffffff; }
+window.look .scoop-text { font-size: 1.05em; color: rgba(255,255,255,0.92); }
+
+/* The fixed marks: what they mean stays put, so no page color may name one
+   (the selftest checks). Each has words as well as a color. */
+window.look .disputed {
+  background-color: rgba(0,0,0,0.24); border-radius: 10px; padding: 8px 12px;
+}
+window.look .disputed-mark {
+  border: 1px solid #fcd34d; color: #fcd34d; border-radius: 6px;
+  padding: 0 7px; font-size: 0.86em; font-weight: 700;
+}
+window.look .source { font-size: 0.92em; color: rgba(255,255,255,0.78); }
+window.look .source link { color: #bfe3ff; }
+window.look .gauge-strip {
+  border-top: 1px solid rgba(255,255,255,0.12); margin-top: 4px; padding-top: 10px;
+}
+window.look .gauge-title { font-size: 0.86em; font-weight: 700; color: rgba(255,255,255,0.80); }
+window.look .gauge-read, window.look .gauge-end { font-size: 0.82em; color: rgba(255,255,255,0.70); }
+window.look .gauge-track { min-height: 6px; border-radius: 9999px; background-color: rgba(200,200,205,0.35); }
+
 /* Dots, the detail list, status. */
 window.look .dot { min-width: 12px; min-height: 12px; border-radius: 9999px; background-color: #94a3b8; }
 window.look .detail { background-color: rgba(0,0,0,0.18); border-radius: 14px; padding: 10px 14px; }

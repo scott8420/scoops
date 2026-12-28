@@ -24,6 +24,7 @@ void Shell::build_ui() {
     build_shell();     // zone
     bind_actions();    // bindings
     sync_nav();        // helper: the first page's row and colour
+    load_news();       // helper: the cards
     if (auto lg = log::get(log::Area::Shell))
         lg->info("ready -- {} widget(s) registered", registry::size());
 }

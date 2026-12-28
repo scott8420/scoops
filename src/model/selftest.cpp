@@ -3,11 +3,20 @@
 //   ./build/scoops_selftest
 
 #include "model/Look.hpp"
+#include "model/Order.hpp"
+#include "model/Sample.hpp"
+#include "model/Scoop.hpp"
 #include "model/Shortcuts.hpp"
 #include "model/Stones.hpp"
+#include "model/Store.hpp"
 #include "model/Undo.hpp"
 
+#include <sqlite3.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -316,6 +325,128 @@ int main() {
                 for (const char* mark : {".gauge", ".disputed", ".source"})
                     if (line.find(mark) != std::string::npos) clean = false;
         check("look: no page colour touches the gauge, disputed or source marks", clean);
+    }
+
+    // -- Scoops: the facts on a card -------------------------------------------
+    {
+        std::cout << "\n-- scoops --\n";
+        using model::site;
+        check("site: the plain host", site("https://www.Example.com:443/a?b#c") == "example.com");
+        check("site: reads past a name that poses as another site",
+              site("https://example.com@evil.test/x") == "evil.test" &&
+              site("https://evil.test\\@example.com/") == "evil.test");
+        check("site: only web links count",
+              site("javascript:alert(1)").empty() && site("file:///etc/passwd").empty() &&
+              site("example.com").empty() && site("https://").empty());
+
+        const std::int64_t t = 1'800'000'000;
+        check("ago: minutes, hours, days",
+              model::ago(t, t - 5) == "just now" && model::ago(t, t - 300) == "5 min ago" &&
+              model::ago(t, t - 7200) == "2 h ago" && model::ago(t, t - 86400) == "1 day ago" &&
+              model::ago(t, t - 3 * 86400) == "3 days ago");
+        check("ago: a date after a week, and for a time still to come",
+              model::ago(t, t - 8 * 86400).size() == 10 && model::ago(t, t + 86400).size() == 10);
+
+        const auto sample = model::sample_batch(t);
+        bool sound = sample.scoops.size() == 15 && sample.model == model::kSampleModel;
+        std::string why;
+        for (const auto& s : sample.scoops) {
+            if (const auto p = model::problem(s); !p.empty()) { sound = false; why = s.headline + ": " + p; }
+            if (s.sentences.size() < 2 || s.sentences.size() > 3) { sound = false; why = s.headline; }
+            for (const auto& src : s.sources)
+                if (const auto h = site(src.url); h != "example.com" && h != "example.org" && h != "example.net") {
+                    sound = false; why = src.url;
+                }
+        }
+        check("sample: 15 sound stories, links only to the example sites", sound, why);
+
+        auto s = sample.scoops.front();
+        s.sources.clear();
+        check("problem: no source link, no scoop", model::problem(s) == "no source link");
+        s = sample.scoops.front();
+        s.disputes.front().sentence = 3;
+        check("problem: a dispute must point at a sentence", !model::problem(s).empty());
+
+        auto mixed = sample.scoops;
+        std::reverse(mixed.begin(), mixed.end());
+        const auto shown = model::order::importance(mixed);
+        check("order: the top ten by importance, words untouched",
+              shown == std::vector<model::Scoop>(sample.scoops.begin(), sample.scoops.begin() + 10));
+    }
+
+    // -- The story file --------------------------------------------------------
+    {
+        std::cout << "\n-- store --\n";
+        namespace fs = std::filesystem;
+        using model::Store;
+        std::string tmpl = (fs::temp_directory_path() / "scoops-selftest-XXXXXX").string();
+        if (!::mkdtemp(tmpl.data())) { std::cout << "no temporary folder\n"; return 1; }
+        const fs::path dir = tmpl, file = dir / "new" / "scoops.db";
+        const auto mode = [](const fs::path& p) {
+            struct stat st{};
+            return ::stat(p.c_str(), &st) == 0 ? st.st_mode & 0777 : 0u;
+        };
+        // The file as an outsider sees it: runs one statement, says if it worked.
+        const auto raw = [&](const std::string& sql) {
+            sqlite3* db = nullptr;
+            sqlite3_open(file.c_str(), &db);
+            const bool ok = sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
+            sqlite3_close(db);
+            return ok;
+        };
+        // What was stored, as given: the ids are the store's own.
+        const auto no_ids = [](model::Batch b) {
+            b.id = 0;
+            for (auto& s : b.scoops) s.id = 0;
+            return b;
+        };
+        const auto sample = model::sample_batch(1'800'000'000);
+        {
+            auto st = Store::open(file);
+            check("store: makes its folder and file", st.has_value(), st ? "" : st.error());
+            if (!st) return 1;
+            const auto none = (*st)->last_batch();
+            check("store: a new file has no batch, and that is not an error", none && !*none);
+            check("store: goes in", (*st)->add_batch(sample).has_value());
+            check("store: only the owner can read it",
+                  mode(file) == 0600 && mode(file.string() + "-wal") == 0600);
+
+            auto bad = sample;
+            bad.scoops.back().sources.clear();
+            check("store: one bad scoop refuses the whole batch", !(*st)->add_batch(bad));
+            bad = sample;
+            bad.scoops.back().rank = 1;     // fails in the file, after 14 went in
+            const auto r = (*st)->add_batch(bad);
+            const auto last = (*st)->last_batch();
+            check("store: a failure part way leaves the old batch whole",
+                  !r && last && *last && no_ids(**last) == sample);
+        }
+        {
+            auto st = Store::open(file);
+            const auto last = st ? (*st)->last_batch() : std::unexpected(st.error());
+            check("store: the same batch after closing and opening, word for word",
+                  last && *last && no_ids(**last) == sample);
+
+            check("store: the file refuses to change a headline, sentence or dispute",
+                  !raw("UPDATE scoops SET headline = 'x'") && !raw("UPDATE scoops SET sentences = '[]'") &&
+                  !raw("UPDATE scoops SET disputes = '[]'"));
+
+            auto next = sample;
+            next.scoops.resize(2);
+            next.fetched -= 999;            // newest means last stored, whatever the clock said
+            check("store: the newest batch is the one shown",
+                  (*st)->add_batch(next) && no_ids(**(*st)->last_batch()) == next);
+
+            raw("DROP TRIGGER scoop_text_is_final");
+            raw("UPDATE scoops SET sentences = 'not json'");
+            check("store: a damaged file is an error, not a crash", !(*st)->last_batch());
+        }
+        raw("PRAGMA user_version = 99");
+        const auto newer = Store::open(file);
+        check("store: leaves a newer Scoops' file alone", !newer, newer ? "" : newer.error());
+        std::ofstream(dir / "junk.db") << std::string(4096, 'x');
+        check("store: a file that is not a database is an error", !Store::open(dir / "junk.db"));
+        fs::remove_all(dir);
     }
 
     std::cout << "-----------------------------------------------\n";

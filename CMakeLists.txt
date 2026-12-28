@@ -11,20 +11,27 @@ endif()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTKMM REQUIRED gtkmm-4.0)
 find_package(spdlog REQUIRED)
-# libsoup 3, libsecret and sqlite3 join with the code that needs them (s002, s003).
+pkg_check_modules(SQLITE REQUIRED IMPORTED_TARGET sqlite3)
+# libsoup 3 and libsecret join with the code that needs them (s003).
 
 # -- scoops_model: no GTK, no network. Links neither, on purpose, so a stray
-# include under model/ fails to build. third_party/json.hpp joins in s002.
+# include under model/ fails to build. third_party/ is nlohmann/json, one header.
 add_library(scoops_model STATIC
     src/model/Look.cpp
+    src/model/Order.cpp
+    src/model/Sample.cpp
+    src/model/Scoop.cpp
     src/model/Shortcuts.cpp
+    src/model/Store.cpp
 )
 target_include_directories(scoops_model PUBLIC include)
+target_include_directories(scoops_model SYSTEM PRIVATE third_party)
+target_link_libraries(scoops_model PRIVATE PkgConfig::SQLITE)
 
 # -- The headless checks. Stones is Cairn's demo model: a test fixture that
 # keeps the undo journal exercised until s004.
 add_executable(scoops_selftest src/model/selftest.cpp src/model/Stones.cpp)
-target_link_libraries(scoops_selftest PRIVATE scoops_model)
+target_link_libraries(scoops_selftest PRIVATE scoops_model PkgConfig::SQLITE)
 target_compile_definitions(scoops_selftest PRIVATE
     SCOOPS_LOOK_CSS="${CMAKE_CURRENT_SOURCE_DIR}/resources/look.css")
 
@@ -54,6 +61,9 @@ add_executable(scoops
     src/Shell_bindings.cpp
     src/Shell_handlers.cpp
     src/Shell_helpers.cpp
+    src/NewsPage.cpp
+    src/ScoopCard.cpp
+    src/Gauge.cpp
     src/AboutWindow.cpp
     src/ShortcutsDialog.cpp
     src/Registry.cpp

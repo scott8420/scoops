@@ -1,5 +1,6 @@
 #include "Shell.hpp"
 #include "Log.hpp"
+#include "NewsPage.hpp"
 
 #include <gtkmm/headerbar.h>
 #include <gtkmm/listboxrow.h>
@@ -77,38 +78,46 @@ void Shell::build_nav() {  // zone: the sidebar, from m_nav
     m_stack.property_visible_child_name().signal_changed().connect([this] { sync_nav(); });
 }
 
-// One page per sidebar item. In s001 each is only its title and a line saying
-// what will be there; the cards replace this in s002.
+// One page per sidebar item. Importance has its cards; the other two still say
+// only what will be there (s004).
 void Shell::build_pages() {  // zone
     for (const auto& e : m_nav) {
         if (e.section) continue;
-        auto page = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 12);
-        page->set_valign(Gtk::Align::CENTER);
-        page->set_halign(Gtk::Align::CENTER);
-        page->set_margin(32);
-
-        auto logo = Gtk::make_managed<Gtk::Image>();
-        logo->set_from_icon_name("scoops-logo-symbolic");
-        logo->set_pixel_size(96);
-        page->append(*logo);
-
-        auto title = Gtk::make_managed<Gtk::Label>(e.title);
-        title->add_css_class("hero-title");
-        page->append(*title);
-
-        auto sub = Gtk::make_managed<Gtk::Label>(e.sub);
-        sub->add_css_class("hero-sub");
-        sub->set_wrap(true);
-        sub->set_justify(Gtk::Justification::CENTER);
-        sub->set_max_width_chars(48);
-        page->append(*sub);
-
-        auto empty = Gtk::make_managed<Gtk::Label>("Nothing here yet.");
-        empty->add_css_class("dim");
-        page->append(*empty);
-
-        m_stack.add(*page, e.id, e.title);
+        if (e.id == "importance") {
+            m_importance = Gtk::make_managed<NewsPage>(e.id, e.title, e.sub);
+            m_stack.add(*m_importance, e.id, e.title);
+        } else {
+            m_stack.add(*build_empty_page(e), e.id, e.title);
+        }
     }
+}
+
+Gtk::Widget* Shell::build_empty_page(const model::look::NavEntry& e) {  // zone
+    auto page = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 12);
+    page->set_valign(Gtk::Align::CENTER);
+    page->set_halign(Gtk::Align::CENTER);
+    page->set_margin(32);
+
+    auto logo = Gtk::make_managed<Gtk::Image>();
+    logo->set_from_icon_name("scoops-logo-symbolic");
+    logo->set_pixel_size(96);
+    page->append(*logo);
+
+    auto title = Gtk::make_managed<Gtk::Label>(e.title);
+    title->add_css_class("hero-title");
+    page->append(*title);
+
+    auto sub = Gtk::make_managed<Gtk::Label>(e.sub);
+    sub->add_css_class("hero-sub");
+    sub->set_wrap(true);
+    sub->set_justify(Gtk::Justification::CENTER);
+    sub->set_max_width_chars(48);
+    page->append(*sub);
+
+    auto empty = Gtk::make_managed<Gtk::Label>("Nothing here yet.");
+    empty->add_css_class("dim");
+    page->append(*empty);
+    return page;
 }
 
 Glib::RefPtr<Gio::Menu> Shell::build_menu() {  // zone

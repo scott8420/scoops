@@ -1,0 +1,43 @@
+#pragma once
+// model/Store.hpp -- the story file (SQLite). The only code that writes SQLite.
+//
+// The file is readable by its owner only (0600). A batch goes in whole or not
+// at all. Scoop text is insert-only: a trigger in the file itself refuses any
+// change to a headline, sentence or dispute (ARCHITECTURE section 3).
+//
+// One Store is one connection: use it from the thread that opened it.
+#include "model/Scoop.hpp"
+
+#include <expected>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+
+struct sqlite3;
+
+namespace scoops::model {
+
+class Store {
+public:
+    template <class T> using Result = std::expected<T, std::string>;   // or one plain reason
+
+    // Opens the file, making it and its folder if need be.
+    static Result<std::unique_ptr<Store>> open(const std::filesystem::path& file);
+    ~Store();
+    Store(const Store&) = delete;
+    Store& operator=(const Store&) = delete;
+
+    // Stores one fetch and gives back its id. Refuses the whole batch if any
+    // scoop has a problem().
+    Result<std::int64_t> add_batch(const Batch& batch);
+
+    // The newest fetch, scoops in rank order. Empty when there is none yet.
+    Result<std::optional<Batch>> last_batch() const;
+
+private:
+    explicit Store(sqlite3* db) : m_db(db) {}
+    sqlite3* m_db;
+};
+
+}  // namespace scoops::model
