@@ -420,12 +420,12 @@ int main() {
             const auto free = (*st)->spent(0);
             check("store: nothing spent yet", free && free->last == 0 && free->all == 0);
             model::Usage u{100, 0, 5, 50, 3, 0.25};
-            (*st)->add_usage(1000, "news", "claude-opus-5-6", u);
+            const bool first = (*st)->add_usage(1000, "news", "claude-opus-5-6", u).has_value();
             u.dollars = 0.5;
-            (*st)->add_usage(2000, "news", "claude-opus-5-6", u);
+            const bool second = (*st)->add_usage(2000, "news", "claude-opus-5-6", u).has_value();
             const auto sum = (*st)->spent(1500);
             check("store: the last fetch, this month, all time",
-                  sum && sum->last == 0.5 && sum->month == 0.5 && sum->all == 0.75);
+                  first && second && sum && sum->last == 0.5 && sum->month == 0.5 && sum->all == 0.75);
             check("store: only the owner can read it",
                   mode(file) == 0600 && mode(file.string() + "-wal") == 0600);
 
@@ -834,7 +834,10 @@ int main() {
             return false;
         };
         const auto sample = model::sample_batch(1'800'000'000);
-        { auto st = model::Store::open(file); (*st)->add_batch(sample); }
+        {
+            auto st = model::Store::open(file);
+            check("store: a batch to carry over goes in", st && (*st)->add_batch(sample).has_value());
+        }
         check("store: made into a file of the last version",
               raw("DROP TABLE evidence; DROP TABLE notes; PRAGMA user_version = 1"));
         {
