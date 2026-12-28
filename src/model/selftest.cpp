@@ -787,8 +787,13 @@ int main() {
               ask["known_subjects"] == json::array({"card fees"}) &&
               ask.size() == 4);
         check("R8.2: no position, weight or other comment goes along with a comment",
-              model::distill_body(in).find("should be capped") == std::string::npos &&
-              model::distill_body(in).find("Supports the cap") == std::string::npos);
+              [&] {
+                  Notes known;
+                  known.put(1, Note{Note::Kind::Comment, 7, 1, "XQZtext", true, "XQZmeaning", "",
+                                    {{"card fees", Axis::View, 2, "XQZposition"}}});
+                  const auto sent = model::distill_body(model::distill_input("claude-haiku-5-5", note, f.s, known));
+                  return sent.find("XQZ") == std::string::npos && sent.find("known_subjects") != std::string::npos;
+              }());
         const auto weigh = [](const char* subject, const char* kind, int step, const char* position) {
             return json{{"subject", subject}, {"kind", kind}, {"step", step}, {"position", position}};
         };
