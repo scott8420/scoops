@@ -60,17 +60,21 @@ ClaudeDialog::ClaudeDialog() {
     key->append(m_key_state);
 
     auto* news = card();
-    news->append(*text("Fetching", "card-title"));
-    auto* pick = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 12);
-    auto* pick_label = text("Model that writes the news", "scoop-text");
-    pick_label->set_hexpand(true);
-    pick->append(*pick_label);
+    news->append(*text("Models and fetching", "card-title"));
     std::vector<Glib::ustring> names;
     for (const auto& m : model::models()) names.emplace_back(m.name);
-    m_model.set_model(Gtk::StringList::create(names));
-    m_model.property_selected().signal_changed().connect(sigc::mem_fun(*this, &ClaudeDialog::on_choice));
-    pick->append(m_model);
-    news->append(*pick);
+    const auto pick = [&](const char* what, Gtk::DropDown& from) {
+        auto* line = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 12);
+        auto* label = text(what, "scoop-text");
+        label->set_hexpand(true);
+        line->append(*label);
+        from.set_model(Gtk::StringList::create(names));
+        from.property_selected().signal_changed().connect(sigc::mem_fun(*this, &ClaudeDialog::on_choice));
+        line->append(from);
+        news->append(*line);
+    };
+    pick("Model that writes the news", m_model);
+    pick("Model that reads your comments", m_reader);
     auto* by_itself = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 12);
     auto* auto_label = text("Fetch by itself, at most every 4 hours", "scoop-text");
     auto_label->set_hexpand(true);
@@ -98,8 +102,10 @@ void ClaudeDialog::show(Gtk::Window& parent, const model::Settings& s, const mod
     m_painting = true;
     m_settings = s;
     const auto& all = model::models();
-    for (guint i = 0; i < all.size(); ++i)
-        if (all[i].id == s.news_model) m_model.set_selected(i);
+    for (guint i = 0; i < all.size(); ++i) {
+        if (all[i].id == s.news_model)   m_model.set_selected(i);
+        if (all[i].id == s.reader_model) m_reader.set_selected(i);
+    }
     m_auto.set_active(s.auto_fetch);
     m_painting = false;
     show_cost(spent);
@@ -119,6 +125,7 @@ void ClaudeDialog::on_choice() {
     if (m_painting) return;
     const auto& all = model::models();
     if (const auto i = m_model.get_selected(); i < all.size()) m_settings.news_model = all[i].id;
+    if (const auto i = m_reader.get_selected(); i < all.size()) m_settings.reader_model = all[i].id;
     m_settings.auto_fetch = m_auto.get_active();
     m_changed.emit(m_settings);
 }

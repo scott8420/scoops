@@ -6,9 +6,14 @@ plain scoops with sources, and no slant or hoopla.
 **Status:** early. It fetches the day's news with the Claude API and shows it as
 cards. Every story keeps only the links the web search really returned.
 
+Thumbs, Not interested and comments shape the My interests page, and What I've
+learned shows everything taken from them, to edit or erase. The request that
+writes the news never sees any of it; the one thing it can be told is wording to
+avoid, quoted from an earlier story.
+
 It needs your own Claude API key, which it keeps in the GNOME keyring. The API is
 billed separately from a Claude subscription; the app shows an estimate of what
-each fetch cost. It fetches only when you press Refresh, until you turn on
+each fetch cost. A comment is read by a small request of its own. It fetches only when you press Refresh, until you turn on
 fetching by itself.
 
 ## Build and run

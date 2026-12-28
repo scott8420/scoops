@@ -1,11 +1,13 @@
 #include "Shell.hpp"
 #include "ClaudeDialog.hpp"
 #include "Log.hpp"
+#include "LearnedPage.hpp"
 #include "NewsPage.hpp"
 #include "model/Order.hpp"
 
 #include <glibmm/main.h>
 #include <glibmm/miscutils.h>
+#include <gtkmm/editable.h>
 
 #include <ctime>
 #include <filesystem>
@@ -38,7 +40,7 @@ void Shell::open_store() {
     const auto file = std::filesystem::path(Glib::get_user_data_dir()) / "scoops" / "scoops.db";
     m_fetcher = std::make_unique<Fetcher>(file);
     m_fetcher->signal_progress().connect([this](const std::string& doing) {
-        m_importance->set_status(doing + "\u2026");
+        set_status(doing + "\u2026");
     });
     m_fetcher->signal_done().connect(sigc::mem_fun(*this, &Shell::on_fetched));
     Glib::signal_timeout().connect_seconds(sigc::mem_fun(*this, &Shell::fetch_if_due), 300);
@@ -46,9 +48,16 @@ void Shell::open_store() {
     auto store = model::Store::open(file);
     if (store) {
         m_store = std::move(*store);
+        m_learning = std::make_unique<Learning>(*m_store);
+        m_learning->set_reader_model(m_settings.reader_model);
+        m_learning->signal_changed().connect(sigc::mem_fun(*this, &Shell::on_learned));
+        m_learning->signal_say().connect(sigc::mem_fun(*this, &Shell::notice));
+        m_learning->signal_needs_key().connect(sigc::mem_fun(*this, &Shell::on_claude));
+        m_learning->signal_spent().connect(sigc::mem_fun(*this, &Shell::show_cost));
+        m_learned->set_learning(*m_learning);
     } else {
         if (auto lg = log::get(log::Area::Store)) lg->error("open: {}", store.error());
-        m_importance->set_status("Scoops could not open its story file: " + store.error() + ".");
+        set_status("Scoops could not open its story file: " + store.error() + ".");
     }
 }
 
@@ -57,16 +66,18 @@ void Shell::show_news() {
     const auto batch = m_store->last_batch();
     if (!batch) {
         if (auto lg = log::get(log::Area::Store)) lg->error("read: {}", batch.error());
-        m_importance->set_status("Scoops could not read its stories: " + batch.error() + ".");
+        set_status("Scoops could not read its stories: " + batch.error() + ".");
         return;
     }
     if (!*batch) {
-        m_importance->set_status("No news yet. Press Refresh to fetch some.");
+        set_status("No news yet. Press Refresh to fetch some.");
         return;
     }
     const auto& b = **batch;
     m_last_batch = b.fetched;
-    m_importance->show_scoops(model::order::importance(b.scoops));
+    m_scoops = b.scoops;
+    m_importance->show_scoops(model::order::importance(m_scoops), *m_learning);
+    show_interests();
     m_batch_words = " by " + model::model_name(b.model) + ".";
     if (b.dropped > 0)
         m_batch_words += " " + std::to_string(b.dropped) + (b.dropped == 1 ? " story" : " stories") +
@@ -76,17 +87,51 @@ void Shell::show_news() {
         lg->info("showing batch {}: {} scoop(s) stored", b.id, b.scoops.size());
 }
 
+void Shell::show_interests() {
+    if (!m_learning) return;
+    std::vector<model::order::Interest> likes;
+    for (const auto& w : model::weights(m_learning->notes()))
+        if (w.axis == model::Axis::Interest) likes.push_back({w.subject, w.value});
+    m_hidden = model::hidden_subjects(m_learning->notes());
+    m_interests->show_scoops(model::order::interests(m_scoops, likes, m_hidden), *m_learning);
+}
+
+void Shell::set_status(const std::string& s) {
+    for (auto* p : {m_importance, m_interests}) p->set_status(s);
+}
+
+void Shell::notice(const std::string& s) {
+    m_notice.set_text(s);
+    m_notice_box.set_reveal_child(true);
+    m_notice_timer.disconnect();
+    m_notice_timer = Glib::signal_timeout().connect_seconds([this] {
+        m_notice_box.set_reveal_child(false);
+        return false;
+    }, 7);
+}
+
+// In a box with words in it, Ctrl+Z is about the typing.
+bool Shell::typing(const char* action) {
+    auto* in = dynamic_cast<Gtk::Editable*>(get_focus());
+    if (!in || in->get_text().empty()) return false;
+    get_focus()->activate_action(action);
+    return true;
+}
+
 void Shell::show_cost() {
     const auto cost = spent();
     if (m_claude) m_claude->show_cost(cost);
-    m_importance->set_fetched(m_last_batch, m_batch_words + " Last fetch about " + model::money(cost.last) +
-                                                ", this month about " + model::money(cost.month) + ".");
+    for (auto* p : {m_importance, m_interests})
+        p->set_fetched(m_last_batch, m_batch_words + " Last fetch about " + model::money(cost.last) +
+                                         ", this month about " + model::money(cost.month) + ".");
 }
 
 void Shell::start_fetch() {
-    if (!m_fetcher->start(m_settings.news_model)) return;    // one at a time
+    std::vector<model::AvoidWording> avoid;                  // the only thing it learns of Scott
+    if (m_learning) avoid = model::tone_notes(m_learning->notes(), *m_store);
+    if (!m_fetcher->start({m_settings.news_model, std::move(avoid)})) return;    // one at a time
     m_last_try = std::time(nullptr);
-    m_importance->set_busy(true);
+    for (auto* p : {m_importance, m_interests}) p->set_busy(true);
 }
 
 bool Shell::fetch_if_due() {

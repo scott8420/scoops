@@ -5,7 +5,7 @@
     SCOOPS_API_URL=http://127.0.0.1:8765/ok ./build/scoops
 
 The path picks what happens: /ok (a pause, then news, one story with a made-up
-link), /slow, /401, /429, /drop, /refusal, /nolinks, /moved. Any key will do.
+link), /slow, /unread (news works, reading a comment does not), /401, /429, /drop, /refusal, /nolinks, /moved. Any key will do.
 Every request is checked for the fields the real API would insist on. All the
 stories are invented.
 """
@@ -24,7 +24,7 @@ HITS = [
 
 def story(headline, sentences, sources, disputes=()):
     return {"headline": headline, "sentences": sentences, "disputes": list(disputes), "broad": ["world affairs"],
-            "finer": ["Port Alder"], "sources": sources}
+            "finer": [headline.split()[0] + " " + headline.split()[1]], "sources": sources}
 
 
 NEWS = [
@@ -61,12 +61,20 @@ class Handler(BaseHTTPRequestHandler):
         problems = [n for n, ok in {
             "key": bool(self.headers["x-api-key"]), "version": self.headers["anthropic-version"] == "2026-10-21",
             "stream": req["stream"] is True, "schema": req["output_config"]["format"]["type"] == "json_schema",
+            "tools": ("comment" in json.loads(req["messages"][0]["content"]) if "tools" not in req else True),
             "beta": ("fallbacks" in req) == (self.headers["anthropic-beta"] == "server-side-fallback-2026-07-01"),
             "echo": turn == 1 or req["messages"][1]["content"] == PAUSED,
         }.items() if not ok]
         print(f"{mode} turn {turn} {req['model']} problems={problems}", flush=True)
         if problems:
             return self.plain(400, {"type": "error", "error": {"type": "invalid_request_error", "message": str(problems)}})
+        if "tools" not in req:
+            sent = json.loads(req["messages"][0]["content"])
+            print("  comment on:", sent["story"]["headline"], "| known:", sent["known_subjects"], flush=True)
+        elif turn == 1:
+            print("  asked:", req["messages"][0]["content"], flush=True)
+        if mode == "unread" and "tools" not in req:
+            return self.plain(529, {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}})
         if mode == "401":
             return self.plain(401, {"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}})
         if mode == "429":
@@ -91,6 +99,9 @@ class Handler(BaseHTTPRequestHandler):
         pause = 1.5 if mode == "slow" else 0.1
         self.send("message_start", message={"id": "msg_1", "type": "message", "role": "assistant", "content": [],
                   "model": req["model"], "stop_reason": None, "usage": {"input_tokens": 900, "output_tokens": 1}})
+        if "tools" not in req:
+            time.sleep(pause)
+            return self.read_comment(json.loads(req["messages"][0]["content"]))
         if turn == 1:
             for i, b in enumerate(PAUSED):
                 if b["type"] == "server_tool_use":
@@ -110,12 +121,25 @@ class Handler(BaseHTTPRequestHandler):
                 return
             return self.end("refusal" if mode == "refusal" else "pause_turn", 41000, 600, 2)
         news = NEWS[2:3] if mode == "nolinks" else NEWS
-        text = json.dumps({"scoops": news})
+        self.say(json.dumps({"scoops": news}))
+        self.end("end_turn", 43000, 2400, 0)
+
+    def read_comment(self, sent):
+        """Reads by keyword: "more" is interest, "good" is a view, a word in 'quotes' is wording."""
+        said, subject, weights = sent["comment"], sent["story"]["subjects"][0], []
+        if "more" in said.lower():
+            weights.append({"subject": subject, "kind": "interest", "step": 1, "position": ""})
+        if "good" in said.lower():
+            weights.append({"subject": subject, "kind": "view", "step": 2, "position": "This should happen"})
+        wording = said.split("'")[1] if said.count("'") > 1 else ""
+        self.say(json.dumps({"meaning": "Says something about " + subject + ".", "weights": weights, "wording": wording}))
+        self.end("end_turn", 1300, 200, 0)
+
+    def say(self, text):
         self.send("content_block_start", index=0, content_block={"type": "text", "text": ""})
         for i in range(0, len(text), 90):
             self.send("content_block_delta", index=0, delta={"type": "text_delta", "text": text[i:i + 90]})
         self.send("content_block_stop", index=0)
-        self.end("end_turn", 43000, 2400, 0)
 
     def end(self, why, tokens_in, tokens_out, searches):
         self.send("message_delta", delta={"stop_reason": why, "stop_sequence": None},

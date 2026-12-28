@@ -8,8 +8,9 @@
 namespace scoops::model {
 
 struct Settings {
-    std::string news_model = "claude-opus-5-6";
-    bool        auto_fetch = false;      // off until Scott has seen what one fetch costs
+    std::string news_model = "claude-haiku-5-5";     // Scott's pick, 2026-12-28
+    std::string reader_model = "claude-haiku-5-5";   // reads comments
+    bool        auto_fetch = false;      // off until Scott turns it on: it spends money
     bool operator==(const Settings&) const = default;
 };
 

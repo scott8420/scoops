@@ -1,4 +1,6 @@
 #pragma once
+#include "model/Reply.hpp"
+
 #include <gio/gio.h>
 
 #include <functional>
@@ -32,5 +34,14 @@ public:
 private:
     void* m_session;                     // SoupSession*
 };
+
+// One whole answer: posted, streamed, put together. `trouble` is empty when the
+// answer finished (or paused); the reply and what it cost are there either way.
+struct Answer {
+    model::Reply reply;
+    std::string  trouble;
+};
+Answer ask(ApiClient& api, const std::string& body, const std::string& key, const std::string& model_id,
+           GCancellable* cancel, const std::function<void(int searches)>& on_search = {});
 
 }  // namespace scoops

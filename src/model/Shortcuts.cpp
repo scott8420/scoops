@@ -109,6 +109,9 @@ const std::vector<ShortcutSpec>& shortcut_registry() {
         {"Diagnostics", "win.dump-registry", {"<Ctrl>d"}, "",
          "Write the list of live widgets to the log"},
 
+        {"Edit", "win.undo", {"<Ctrl>z"}, "", "Take back your last thumb, comment, edit or erase"},
+        {"Edit", "win.redo", {"<Ctrl><Shift>z", "<Ctrl>y"}, "", "Do it again"},
+
         {"General", "win.about",     {"F1"}, "", "About Scoops"},
         {"General", "win.claude",    {"<Ctrl>comma"}, "", "Claude and cost: key, model, spending"},
         {"General", "win.refresh",   {"<Ctrl>r", "F5"}, "", "Fetch the news now"},

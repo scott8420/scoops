@@ -1,5 +1,6 @@
 #include "Shell.hpp"
 #include "Log.hpp"
+#include "LearnedPage.hpp"
 #include "NewsPage.hpp"
 
 #include <gtkmm/headerbar.h>
@@ -31,7 +32,16 @@ void Shell::build_shell() {  // zone: header, sidebar, stack
     build_pages();
     build_nav();
     m_body.append(m_nav_pane);
-    m_body.append(m_stack);
+    auto* main = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL);
+    main->append(m_stack);
+    m_notice.add_css_class("news-status");      // one passing line under any page
+    m_notice.set_wrap(true);
+    m_notice.set_margin(12);
+    m_notice.set_halign(Gtk::Align::CENTER);
+    m_notice_box.set_child(m_notice);
+    m_notice_box.set_transition_type(Gtk::RevealerTransitionType::SLIDE_UP);
+    main->append(m_notice_box);
+    m_body.append(*main);
     set_child(m_body);
 }
 
@@ -78,46 +88,19 @@ void Shell::build_nav() {  // zone: the sidebar, from m_nav
     m_stack.property_visible_child_name().signal_changed().connect([this] { sync_nav(); });
 }
 
-// One page per sidebar item. Importance has its cards; the other two still say
-// only what will be there (s004).
+// One page per sidebar item.
 void Shell::build_pages() {  // zone
     for (const auto& e : m_nav) {
         if (e.section) continue;
-        if (e.id == "importance") {
-            m_importance = Gtk::make_managed<NewsPage>(e.id, e.title, e.sub);
-            m_stack.add(*m_importance, e.id, e.title);
-        } else {
-            m_stack.add(*build_empty_page(e), e.id, e.title);
+        if (e.id == "learned") {
+            m_learned = Gtk::make_managed<LearnedPage>(e.title, e.sub);
+            m_stack.add(*m_learned, e.id, e.title);
+            continue;
         }
+        auto*& page = e.id == "importance" ? m_importance : m_interests;
+        page = Gtk::make_managed<NewsPage>(e.id, e.title, e.sub);
+        m_stack.add(*page, e.id, e.title);
     }
-}
-
-Gtk::Widget* Shell::build_empty_page(const model::look::NavEntry& e) {  // zone
-    auto page = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 12);
-    page->set_valign(Gtk::Align::CENTER);
-    page->set_halign(Gtk::Align::CENTER);
-    page->set_margin(32);
-
-    auto logo = Gtk::make_managed<Gtk::Image>();
-    logo->set_from_icon_name("scoops-logo-symbolic");
-    logo->set_pixel_size(96);
-    page->append(*logo);
-
-    auto title = Gtk::make_managed<Gtk::Label>(e.title);
-    title->add_css_class("hero-title");
-    page->append(*title);
-
-    auto sub = Gtk::make_managed<Gtk::Label>(e.sub);
-    sub->add_css_class("hero-sub");
-    sub->set_wrap(true);
-    sub->set_justify(Gtk::Justification::CENTER);
-    sub->set_max_width_chars(48);
-    page->append(*sub);
-
-    auto empty = Gtk::make_managed<Gtk::Label>("Nothing here yet.");
-    empty->add_css_class("dim");
-    page->append(*empty);
-    return page;
 }
 
 Glib::RefPtr<Gio::Menu> Shell::build_menu() {  // zone
@@ -126,6 +109,10 @@ Glib::RefPtr<Gio::Menu> Shell::build_menu() {  // zone
     news->append("Refresh", "win.refresh");
     news->append("Claude and cost\u2026", "win.claude");
     menu->append_section("", news);
+    auto edit = Gio::Menu::create();
+    edit->append("Undo", "win.undo");
+    edit->append("Redo", "win.redo");
+    menu->append_section("", edit);
     auto help = Gio::Menu::create();
     help->append("Keyboard shortcuts", "win.shortcuts");
     help->append("About Scoops", "win.about");

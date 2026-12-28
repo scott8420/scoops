@@ -6,6 +6,7 @@
 // change to a headline, sentence or dispute (ARCHITECTURE section 3).
 //
 // One Store is one connection: use it from the thread that opened it.
+#include "model/Notes.hpp"
 #include "model/Scoop.hpp"
 #include "model/Usage.hpp"
 
@@ -36,10 +37,19 @@ public:
     // The newest fetch, scoops in rank order. Empty when there is none yet.
     Result<std::optional<Batch>> last_batch() const;
 
+    // One scoop from any batch; empty if there is none with that id.
+    Result<std::optional<Scoop>> scoop(std::int64_t id) const;
+
+    // What Scott said and pressed. Leaving out the value erases the record and
+    // its evidence, and overwrites them in the file. Empty = done, or why not.
+    Result<std::map<Notes::Id, Note>> notes() const;
+    std::string put_note(Notes::Id id, const std::optional<Note>& note);
+
     // What a fetch used, whether or not it brought anything back: a failed
-    // request can still be billed. `purpose` is which request it was ("news").
+    // request can still be billed. `purpose` is which request it was ("news", "comment").
     Result<std::int64_t> add_usage(std::int64_t time, const std::string& purpose, const std::string& model,
                                    const Usage& usage);
+    // last: the last fetch of news. month and all: every request.
     struct Spent { double last = 0, month = 0, all = 0; };   // estimated dollars
     Result<Spent> spent(std::int64_t month_start) const;
 

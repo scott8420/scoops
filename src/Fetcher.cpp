@@ -33,22 +33,22 @@ Fetcher::~Fetcher() {
     if (m_cancel) g_object_unref(m_cancel);
 }
 
-bool Fetcher::start(const std::string& model) {
+bool Fetcher::start(Job job) {
     if (m_busy) return false;
     if (m_thread.joinable()) m_thread.join();    // the last one, already finished
     if (m_cancel) g_object_unref(m_cancel);
     m_cancel = g_cancellable_new();
     m_busy = true;
-    m_thread = std::thread(&Fetcher::work, this, model);
+    m_thread = std::thread(&Fetcher::work, this, std::move(job));
     return true;
 }
 
-void Fetcher::work(std::string model) {
+void Fetcher::work(Job job) {
     GMainContext* context = g_main_context_new();        // libsoup's, for this thread
     g_main_context_push_thread_default(context);
     Outcome out;
     try {
-        out = fetch(model);
+        out = fetch(job);
     } catch (const std::exception& e) {
         out = {false, false, std::string("Something went wrong inside Scoops: ") + e.what() + "."};
     }
@@ -87,8 +87,9 @@ void Fetcher::on_dispatch() {
     }
 }
 
-// Pass 1, and only pass 1: nothing here reads anything about Scott.
-Fetcher::Outcome Fetcher::fetch(const std::string& model_id) {
+// Pass 1, and only pass 1. It opens the story file to keep the news in; it never
+// reads the notes.
+Fetcher::Outcome Fetcher::fetch(const Job& job) {
     const auto lg = log::get(log::Area::Net);
     const auto stop = [](std::string why) { return Outcome{false, false, std::move(why)}; };
 
@@ -101,48 +102,31 @@ Fetcher::Outcome Fetcher::fetch(const std::string& model_id) {
     if (!key) return stop("The keyring would not give Scoops your key: " + key.error() + ".");
     if (key->empty()) return {false, true, "Scoops needs your Claude API key before it can fetch news."};
 
-    const auto* info = model::find_model(model_id);
-    const bool fallbacks = info && info->fallbacks;
-    auto body = model::pass1_body({model_id, today()});
+    auto body = model::pass1_body({job.model, today(), job.avoid});
 
     ApiClient api;
     model::SourceBook book;
     model::Usage used;
-    std::string answered = model_id, trouble, text;
+    std::string answered = job.model, trouble, text;
     int searches = 0;
     say("Searching for today's news");
 
     for (int turn = 0;; ++turn) {
-        model::ReplyStream stream;
-        const auto http = api.post(body, *key, fallbacks, m_cancel, [&](std::string_view bytes) {
-            stream.feed(bytes);
-            const int seen = searches + stream.searches_so_far();
-            if (seen > 0) say("Searching for today's news (" + std::to_string(seen) +
-                              (seen == 1 ? " search" : " searches") + " so far)");
+        const auto [reply, why] = ask(api, body, *key, job.model, m_cancel, [&](int seen) {
+            seen += searches;
+            say("Searching for today's news (" + std::to_string(seen) + (seen == 1 ? " search" : " searches") +
+                " so far)");
         });
-        const auto reply = stream.reply();
         used += reply.usage;                                 // counted even if it failed: it may be billed
         if (!reply.model.empty()) answered = reply.model;
         for (const auto& h : reply.hits) book.add(h, now());
-        if (lg) lg->info("turn {}: {}, {} tokens in, {} out, {} searches ({} failed), {} pages", turn + 1,
-                         reply.stop_reason.empty() ? "no stop reason" : reply.stop_reason,
-                         reply.usage.input + reply.usage.cache_read + reply.usage.cache_write,
-                         reply.usage.output, reply.usage.searches, reply.failed_searches, reply.hits.size());
-
-        if (http.cancelled)                { trouble = "The fetch was stopped."; break; }
-        if (http.status != 200)            { trouble = model::http_error_words(http.status, http.error_body); break; }
-        if (!stream.error().empty())       { trouble = stream.error(); break; }
-        if (http.broken || !stream.complete()) {
-            trouble = "The connection dropped before the news was finished. Try Refresh.";
-            break;
-        }
-        if (trouble = model::stop_words(reply.stop_reason); !trouble.empty()) break;
+        if (trouble = why; !trouble.empty()) break;
         if (reply.stop_reason == "end_turn") { text = reply.text; break; }
         if (turn == model::kMaxPauses) {
             trouble = "The search went on too long, so Scoops stopped it.";
             break;
         }
-        searches += stream.searches_so_far();
+        searches += static_cast<int>(reply.usage.searches);
         body = model::pass1_continue(body, reply.content_json);
     }
 

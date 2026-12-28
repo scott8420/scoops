@@ -15,8 +15,12 @@ Settings load_settings(const std::filesystem::path& file) {
     std::ifstream in(file);
     const auto j = json::parse(in, nullptr, false);
     if (!j.is_object()) return s;
-    if (const auto it = j.find("news_model"); it != j.end() && it->is_string() && find_model(it->get<std::string>()))
-        s.news_model = it->get<std::string>();
+    const auto model = [&](const char* key, std::string& into) {
+        if (const auto it = j.find(key); it != j.end() && it->is_string() && find_model(it->get<std::string>()))
+            into = it->get<std::string>();
+    };
+    model("news_model", s.news_model);
+    model("reader_model", s.reader_model);
     if (const auto it = j.find("auto_fetch"); it != j.end() && it->is_boolean()) s.auto_fetch = it->get<bool>();
     return s;
 }
@@ -28,7 +32,7 @@ std::string save_settings(const std::filesystem::path& file, const Settings& s) 
     part += ".part";
     {
         std::ofstream out(part, std::ios::trunc);
-        out << json{{"news_model", s.news_model}, {"auto_fetch", s.auto_fetch}}.dump(2) << "\n";
+        out << json{{"news_model", s.news_model}, {"reader_model", s.reader_model}, {"auto_fetch", s.auto_fetch}}.dump(2) << "\n";
         out.flush();
         if (!out) return "the settings file could not be written";
     }

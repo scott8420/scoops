@@ -15,13 +15,16 @@
 // Given scoops already chosen and in order (model/Order); it never sorts.
 namespace scoops {
 
+class Learning;
 class ScoopCard;
 
 class NewsPage : public Gtk::ScrolledWindow {
 public:
     NewsPage(const std::string& id, const std::string& title, const std::string& sub);
 
-    void show_scoops(const std::vector<model::Scoop>& scoops);
+    // A card already here is kept, so a half-written comment stays in its box.
+    void show_scoops(const std::vector<model::Scoop>& scoops, Learning& learning);
+    void refresh_choices();                               // thumbs, comments: the order stays
     void set_status(const std::string& plain_sentence);   // empty hides it
     void set_busy(bool busy);                             // the spinner, and Refresh greyed
     // "Fetched 5 min ago by ...". `rest` follows the age; time 0 hides the line.

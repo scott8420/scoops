@@ -19,6 +19,8 @@ pkg_check_modules(SECRET REQUIRED IMPORTED_TARGET libsecret-1)
 # include under model/ fails to build. third_party/ is nlohmann/json, one header.
 add_library(scoops_model STATIC
     src/model/Look.cpp
+    src/model/Distill.cpp
+    src/model/Notes.cpp
     src/model/Order.cpp
     src/model/Pass1.cpp
     src/model/Reply.cpp
@@ -27,14 +29,15 @@ add_library(scoops_model STATIC
     src/model/Shortcuts.cpp
     src/model/Sources.cpp
     src/model/Store.cpp
+    src/model/Tone.cpp
     src/model/Usage.cpp
 )
 target_include_directories(scoops_model PUBLIC include)
 target_include_directories(scoops_model SYSTEM PRIVATE third_party)
 target_link_libraries(scoops_model PRIVATE PkgConfig::SQLITE)
 
-# -- The headless checks. Stones is Cairn's demo model: a test fixture that
-# keeps the undo journal exercised until s004; Sample is made-up stories.
+# -- The headless checks. Stones is Cairn's demo model, a test fixture for the
+# undo journal's gestures and merging; Sample is made-up stories.
 add_executable(scoops_selftest src/model/selftest.cpp src/model/Stones.cpp src/model/Sample.cpp)
 target_include_directories(scoops_selftest SYSTEM PRIVATE third_party)
 target_link_libraries(scoops_selftest PRIVATE scoops_model PkgConfig::SQLITE)
@@ -70,6 +73,9 @@ add_executable(scoops
     src/Fetcher.cpp
     src/ApiClient.cpp
     src/Keyring.cpp
+    src/Reader.cpp
+    src/Learning.cpp
+    src/LearnedPage.cpp
     src/NewsPage.cpp
     src/ScoopCard.cpp
     src/Gauge.cpp
