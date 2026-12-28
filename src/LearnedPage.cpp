@@ -92,8 +92,8 @@ void LearnedPage::draw() {
 
     const auto all = model::weights(notes);
     if (!all.empty()) {
-        heading("Subjects", "Interest decides the order on My interests. For and against will move the gauge once it works. "
-                            "Neither one is ever sent to the request that writes the news.");
+        heading("Subjects", "Interest decides the order on My interests. For and against move the gauge, and go only to the request "
+                            "that reads it. Neither one is ever sent to the request that writes the news.");
         for (std::size_t i = 0; i < all.size();) {
             std::vector<model::Weight> one;
             const auto start = i;

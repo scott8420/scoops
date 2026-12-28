@@ -10,6 +10,7 @@
 // Every change Scott makes goes through the journal (Undo.hpp), by the verbs at
 // the bottom. Nothing that builds the news request may include this header
 // (RULES 1): of all this, only tone_notes() goes there, and that is scoop text.
+#include "model/Gauge.hpp"
 #include "model/Scoop.hpp"
 #include "model/Tone.hpp"
 #include "model/Undo.hpp"
@@ -45,6 +46,7 @@ struct Note {
     std::string           meaning;           // Comment: the distilled line
     std::string           tone;              // Comment: scoop wording Scott objected to
     std::vector<Evidence> evidence;
+    std::optional<int>    gauge;             // Comment: where Scott set this story's gauge
     bool operator==(const Note&) const = default;
 };
 
@@ -122,6 +124,12 @@ int       thumb_of(const Notes& n, std::int64_t scoop);        // +1, -1 or 0
 bool      hide(NoteJournal& j, Notes& n, const Scoop& s, std::int64_t now);
 bool      show_again(NoteJournal& j, Notes& n, const std::string& subject);
 Notes::Id comment(NoteJournal& j, Notes& n, const Scoop& s, const std::string& text, std::int64_t now);
+// Scott's word on a story's gauge, kept as a comment ("Gauge set to Agrees") that
+// takes the place of an earlier one. If the read he corrects names exactly one of
+// his views, that view moves by up to 2 towards what he says, here and now;
+// otherwise it is left unread, for the distiller. Neutral then teaches nothing.
+Notes::Id correct(NoteJournal& j, Notes& n, const Scoop& s, int stop, const std::optional<Read>& read, std::int64_t now);
+std::optional<Notes::Id> correction_of(const Notes& n, std::int64_t scoop);
 bool      edit_meaning(NoteJournal& j, Notes& n, Notes::Id id, const std::string& meaning);
 // Kept as one record of its own per weight, so it too can be seen and erased.
 bool      set_weight(NoteJournal& j, Notes& n, const Weight& w, int value, std::int64_t now);

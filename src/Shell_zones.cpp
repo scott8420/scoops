@@ -107,6 +107,7 @@ Glib::RefPtr<Gio::Menu> Shell::build_menu() {  // zone
     auto menu = Gio::Menu::create();
     auto news = Gio::Menu::create();
     news->append("Refresh", "win.refresh");
+    news->append("Opposing or all", "win.opposing");
     news->append("Claude and cost\u2026", "win.claude");
     menu->append_section("", news);
     auto edit = Gio::Menu::create();

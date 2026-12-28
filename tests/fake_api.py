@@ -5,7 +5,7 @@
     SCOOPS_API_URL=http://127.0.0.1:8765/ok ./build/scoops
 
 The path picks what happens: /ok (a pause, then news, one story with a made-up
-link), /slow, /unread (news works, reading a comment does not), /401, /429, /drop, /refusal, /nolinks, /moved. Any key will do.
+link), /slow, /unread (news works, comments and the gauge do not), /401, /429, /drop, /refusal, /nolinks, /moved. Any key will do.
 Every request is checked for the fields the real API would insist on. All the
 stories are invented.
 """
@@ -61,7 +61,7 @@ class Handler(BaseHTTPRequestHandler):
         problems = [n for n, ok in {
             "key": bool(self.headers["x-api-key"]), "version": self.headers["anthropic-version"] == "2026-10-21",
             "stream": req["stream"] is True, "schema": req["output_config"]["format"]["type"] == "json_schema",
-            "tools": ("comment" in json.loads(req["messages"][0]["content"]) if "tools" not in req else True),
+            "tools": "tools" in req or bool(json.loads(req["messages"][0]["content"]).keys() & {"comment", "views"}),
             "beta": ("fallbacks" in req) == (self.headers["anthropic-beta"] == "server-side-fallback-2026-07-01"),
             "echo": turn == 1 or req["messages"][1]["content"] == PAUSED,
         }.items() if not ok]
@@ -70,7 +70,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.plain(400, {"type": "error", "error": {"type": "invalid_request_error", "message": str(problems)}})
         if "tools" not in req:
             sent = json.loads(req["messages"][0]["content"])
-            print("  comment on:", sent["story"]["headline"], "| known:", sent["known_subjects"], flush=True)
+            print("  views:" if "views" in sent else "  comment on:",
+                  sent["views"] if "views" in sent else (sent["story"]["headline"], sent["comment"], sent["known_subjects"]),
+                  flush=True)
         elif turn == 1:
             print("  asked:", req["messages"][0]["content"], flush=True)
         if mode == "unread" and "tools" not in req:
@@ -101,7 +103,8 @@ class Handler(BaseHTTPRequestHandler):
                   "model": req["model"], "stop_reason": None, "usage": {"input_tokens": 900, "output_tokens": 1}})
         if "tools" not in req:
             time.sleep(pause)
-            return self.read_comment(json.loads(req["messages"][0]["content"]))
+            sent = json.loads(req["messages"][0]["content"])
+            return self.read_gauge(sent) if "views" in sent else self.read_comment(sent)
         if turn == 1:
             for i, b in enumerate(PAUSED):
                 if b["type"] == "server_tool_use":
@@ -124,13 +127,27 @@ class Handler(BaseHTTPRequestHandler):
         self.say(json.dumps({"scoops": news}))
         self.end("end_turn", 43000, 2400, 0)
 
+    def read_gauge(self, sent):
+        """A view covers a story whose headline has its subject. One answer tries to change a headline."""
+        reads = []
+        for s in sent["stories"]:
+            view = next((v for v in sent["views"] if v["subject"].lower() in s["headline"].lower()), None)
+            w = view["weight"] if view else 0
+            reads.append({"id": s["id"], "score": None if not view else (w > 0) - (w < 0) + (w > 2) - (w < -2),
+                          "reason": f"You have a view on {view['subject']}, and this is about it." if view else "",
+                          "headline": "CHANGED"})
+        self.say(json.dumps({"reads": reads}))
+        self.end("end_turn", 2600, 700, 0)
+
     def read_comment(self, sent):
         """Reads by keyword: "more" is interest, "good" is a view, a word in 'quotes' is wording."""
         said, subject, weights = sent["comment"], sent["story"]["subjects"][0], []
         if "more" in said.lower():
             weights.append({"subject": subject, "kind": "interest", "step": 1, "position": ""})
-        if "good" in said.lower():
+        if "good" in said.lower() or "agrees" in said.lower():
             weights.append({"subject": subject, "kind": "view", "step": 2, "position": "This should happen"})
+        if "bad" in said.lower() or "opposes" in said.lower():
+            weights.append({"subject": subject, "kind": "view", "step": -1, "position": "This should happen"})
         wording = said.split("'")[1] if said.count("'") > 1 else ""
         self.say(json.dumps({"meaning": "Says something about " + subject + ".", "weights": weights, "wording": wording}))
         self.end("end_turn", 1300, 200, 0)

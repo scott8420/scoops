@@ -6,6 +6,9 @@ plain scoops with sources, and no slant or hoopla.
 **Status:** early. It fetches the day's news with the Claude API and shows it as
 cards. Every story keeps only the links the web search really returned.
 
+A gauge on each story shows how it fits with your views, not whether it is true.
+Click it to correct it. It stays grey until you have said enough.
+
 Thumbs, Not interested and comments shape the My interests page, and What I've
 learned shows everything taken from them, to edit or erase. The request that
 writes the news never sees any of it; the one thing it can be told is wording to

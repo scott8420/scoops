@@ -1,4 +1,5 @@
 #pragma once
+#include "Gauge.hpp"
 #include "model/Notes.hpp"
 #include "model/Scoop.hpp"
 
@@ -25,7 +26,7 @@ public:
 
     std::int64_t scoop_id() const { return m_scoop.id; }
     void refresh_times(std::int64_t now);   // "5 min ago" gets older
-    void refresh_choices();                 // thumbs, Not interested, comments
+    void refresh_choices();                 // thumbs, Not interested, comments, the gauge
 
 private:
     void add_text(const std::string& text);
@@ -33,11 +34,13 @@ private:
     void add_choices();
     void show_comment(model::Notes::Id id, const model::Note& note);
     void on_send();
+    void refresh_gauge();
 
     model::Scoop m_scoop;
     Learning&    m_learning;
     std::string  m_sources_markup;
     Gtk::Label   m_source_line;
+    Gauge        m_gauge;
     Gtk::Button  m_up, m_down, m_hide, m_say{"Comment"};
     Gtk::Box     m_write{Gtk::Orientation::HORIZONTAL, 8};
     Gtk::Entry   m_words;

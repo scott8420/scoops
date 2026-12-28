@@ -19,16 +19,18 @@ Learning::Learning(model::Store& store) : m_store(store), m_notes(&store), m_jou
         if (auto lg = log::get(log::Area::Store)) lg->error("notes: {}", why);
     m_notes.set_on_change([this] { queue_change(); });
     m_journal.set_on_change([this] { queue_change(); });
+    m_mark = model::views_mark(model::views(m_notes));
     m_reader.signal_done().connect(sigc::mem_fun(*this, &Learning::on_read));
 }
 
-Learning::~Learning() = default;
+Learning::~Learning() { m_gauge_timer.disconnect(); }
 
 void Learning::queue_change() {
     if (m_queued) return;
     m_queued = true;
     Glib::signal_idle().connect_once(sigc::track_object([this] {
         m_queued = false;
+        check_views();
         m_changed.emit();
         if (const auto why = m_notes.take_trouble(); !why.empty())
             m_say.emit("Scoops could not save that: " + why + ".");
@@ -87,13 +89,91 @@ void Learning::send(model::Notes::Id id) {
     m_reader.read(id, model::distill_input(m_model, *note, **scoop, m_notes));
 }
 
+// -- The gauge ----------------------------------------------------------------
+
+void Learning::set_scoops(const std::vector<model::Scoop>& scoops) {
+    m_scoops = scoops;
+    m_reads.clear();
+    m_reading_gauge = false;
+    ++m_ticket;                                  // a reading of other stories no longer counts
+    if (m_mark.empty()) return;
+    if (auto had = m_store.reads(m_mark)) m_reads = std::move(*had);
+    for (const auto& s : m_scoops)
+        if (!m_reads.contains(s.id)) { ask_gauge(); return; }
+}
+
+void Learning::check_views() {
+    const auto mark = model::views_mark(model::views(m_notes));
+    if (mark == m_mark) return;
+    m_mark = mark;
+    m_reads.clear();
+    m_store.put_reads({}, "");                   // their reasons speak of views that have changed
+    m_gauge_trouble.clear();
+    m_gauge_timer.disconnect();
+    ++m_ticket;
+    m_reading_gauge = !mark.empty() && !m_scoops.empty();
+    // A moment later, so a few presses on + make one request.
+    if (m_reading_gauge)
+        m_gauge_timer = Glib::signal_timeout().connect([this] { ask_gauge(); return false; }, 1500);
+}
+
+void Learning::ask_gauge() {
+    m_gauge_timer.disconnect();
+    if (m_mark.empty() || m_scoops.empty()) return;
+    m_gauge_trouble.clear();
+    m_reading_gauge = true;
+    m_reader.read_gauge(++m_ticket, {m_gauge_model, m_scoops, model::views(m_notes)});
+}
+
+void Learning::on_gauge(const Reader::Result& r) {
+    if (r.ticket != m_ticket) return;            // the views or the stories changed meanwhile
+    m_reading_gauge = false;
+    m_gauge_trouble = r.trouble;
+    if (!r.trouble.empty()) return;
+    int none = 0;
+    for (const auto& read : r.reads) {
+        m_reads[read.scoop] = read;
+        none += !read.score;
+    }
+    const auto why = m_store.put_reads(r.reads, m_mark);
+    if (auto lg = log::get(log::Area::Net))      // counts only: RULES 16
+        lg->info("gauge read: {} stories, {} with no read{}", r.reads.size(), none, why.empty() ? "" : ", not saved");
+}
+
+void Learning::read_gauge_again() {
+    ask_gauge();
+    queue_change();
+}
+
+Learning::GaugeState Learning::gauge(std::int64_t scoop) const {
+    if (const auto id = verb::correction_of(m_notes, scoop))
+        return {m_notes.get(*id)->gauge, "", true, false, ""};
+    if (const auto it = m_reads.find(scoop); it != m_reads.end())
+        return {it->second.score, it->second.reason, false, false, ""};
+    return {std::nullopt, "", false, m_reading_gauge, m_gauge_trouble};
+}
+
+void Learning::correct(const model::Scoop& s, int stop) {
+    const auto it = m_reads.find(s.id);
+    const auto id = verb::correct(m_journal, m_notes, s, stop,
+                                  it == m_reads.end() ? std::nullopt : std::optional(it->second), now());
+    if (id) send(id);                            // does nothing if it needs no reading
+    queue_change();
+}
+
+void Learning::take_back_correction(std::int64_t scoop) {
+    if (const auto id = verb::correction_of(m_notes, scoop)) erase(*id);
+}
+
 void Learning::on_read(const Reader::Result& r) {
     if (r.usage != model::Usage{}) {
-        if (const auto saved = m_store.add_usage(now(), "comment", r.model, r.usage); !saved)
+        if (const auto saved = m_store.add_usage(now(), r.id ? "comment" : "gauge", r.model, r.usage); !saved)
             if (auto lg = log::get(log::Area::Store)) lg->error("usage not saved: {}", saved.error());
         m_spent.emit();
     }
-    if (r.trouble.empty()) {
+    if (!r.id) {
+        on_gauge(r);
+    } else if (r.trouble.empty()) {
         verb::arrived(m_journal, m_notes, r.id, r.what.meaning, r.what.tone, r.what.evidence);
         if (auto lg = log::get(log::Area::Net))      // counts only: RULES 16
             lg->info("comment read: {} weight(s), {} refused", r.what.evidence.size(), r.what.refused);

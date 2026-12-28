@@ -6,6 +6,7 @@
 #include "model/Look.hpp"
 #include "model/Notes.hpp"
 #include "model/Pass1.hpp"
+#include "model/Pass2.hpp"
 #include "model/Reply.hpp"
 #include "model/Settings.hpp"
 #include "model/Sources.hpp"
@@ -839,7 +840,7 @@ int main() {
             check("store: a batch to carry over goes in", st && (*st)->add_batch(sample).has_value());
         }
         check("store: made into a file of the last version",
-              raw("DROP TABLE evidence; DROP TABLE notes; PRAGMA user_version = 1"));
+              raw("DROP TABLE evidence; DROP TABLE notes; DROP TABLE gauge; PRAGMA user_version = 1"));
         {
             auto st = model::Store::open(file);
             const auto last = st ? (*st)->last_batch() : std::unexpected(st.error());
@@ -896,6 +897,157 @@ int main() {
         fs::remove_all(dir);
     }
 
+    // -- The gauge ---------------------------------------------------------------
+    {
+        std::cout << "\n-- gauge --\n";
+        namespace fs = std::filesystem;
+        namespace nt = model::notes;
+        using model::Axis;
+        using model::Note;
+        using model::Notes;
+        using model::Read;
+        using nlohmann::json;
+        auto stories = model::sample_batch(1'800'000'000).scoops;
+        stories.resize(3);
+        for (std::size_t i = 0; i < stories.size(); ++i) stories[i].id = 11 + static_cast<int>(i);
+
+        Notes n;
+        model::NoteJournal j(n);
+        n.set_door([&] { return j.open(); });
+        check("A6: with no views there is no mark, so nothing is sent",
+              model::views(n).empty() && model::views_mark(model::views(n)).empty());
+        nt::thumb(j, n, stories[0], true, 1);
+        nt::hide(j, n, stories[1], 1);
+        check("A8: a thumb and Not interested make no view", model::views_mark(model::views(n)).empty());
+        {
+            const Notes::Arriving g(n);
+            n.put(n.fresh_id(), Note{Note::Kind::Comment, 11, 1, "XQZcomment", true, "XQZmeaning", "XQZtone",
+                                     {{"card fees", Axis::View, 2, "Card fees should be capped"},
+                                      {"XQZliked", Axis::Interest, 2, ""}}, std::nullopt});
+        }
+        const auto held = model::views(n);
+        const auto mark = model::views_mark(held);
+        check("gauge: the views are subject, position and weight",
+              held == std::vector<model::ViewWeight>{{"card fees", "Card fees should be capped", 2}} && !mark.empty());
+        nt::thumb(j, n, stories[1], true, 1);
+        check("A8: a thumb does not make the gauge read again", model::views_mark(model::views(n)) == mark);
+
+        const model::Pass2Input in{"claude-haiku-5-5", stories, held};
+        const auto body = model::pass2_body(in);
+        const auto req = json::parse(body);
+        const auto ask = json::parse(req["messages"][0]["content"].get<std::string>());
+        check("pass 2: stories and views, no tools, and nothing else of Scott's",
+              !req.contains("tools") && ask.size() == 2 && ask["stories"].size() == 3 && ask["views"].size() == 1 &&
+              ask["views"][0]["weight"] == 2 && body.find("XQZ") == std::string::npos);
+        const auto& item = req["output_config"]["format"]["schema"]["properties"]["reads"]["items"];
+        check("pass 2: the answer has room for an id, a score and a reason only",
+              item["properties"].size() == 3 && item["additionalProperties"] == false && item["required"].size() == 3 &&
+              item["properties"]["score"]["anyOf"].size() == 2 &&
+              item["properties"]["score"]["anyOf"][1]["type"] == "null", item["properties"]["score"].dump());
+
+        const auto before = stories;
+        const auto got = model::read_pass2(R"({"scoops":[{"id":11,"headline":"Changed"}],"reads":[
+            {"id":11,"score":-1,"reason":" You are for a cap on\n card fees. ","headline":"Changed","sentences":["x"]},
+            {"id":12,"score":null,"reason":"Perhaps you would like it."},
+            {"id":99,"score":2,"reason":"Not a story here."},
+            {"id":13,"score":7,"reason":"Too far."}]})", in);
+        check("A3: extra fields are ignored, and the stories stay word for word",
+              got && got->size() == 3 && in.scoops == before);
+        check("pass 2: a sound read is kept, on one line",
+              got && (*got)[0] == Read{11, -1, "You are for a cap on card fees."});
+        check("RULES 9: no score, a score out of range or a missing story is no read",
+              got && (*got)[1] == Read{12, std::nullopt, ""} && (*got)[2] == Read{13, std::nullopt, ""});
+        const auto bare = model::read_pass2(R"({"reads":[{"id":11,"score":1,"reason":" "}]})", in);
+        check("R3.3: a score with no reason is no read", bare && !(*bare)[0].score);
+        check("pass 2: an answer in no form is an error in words",
+              !model::read_pass2("hello", in) && !model::read_pass2("{}", in));
+        check("opposing: only the Opposes side", model::opposes(-1) && model::opposes(-2) && !model::opposes(0) &&
+              !model::opposes(1) && !model::opposes(std::nullopt));
+
+        // Corrections.
+        const auto weight = [&] {
+            for (const auto& v : model::views(n)) if (v.subject == "card fees") return v.weight;
+            return 99;
+        };
+        const Read wrong{11, -1, "You are for a cap, and this Card Fees vote goes against it."};
+        const auto start = n.all();
+        const auto id = nt::correct(j, n, stories[0], 1, wrong, 5);
+        check("correct: moves the one view the read named, and needs no request",
+              id && n.get(id)->read && n.get(id)->gauge == 1 && n.get(id)->text == "Gauge set to Agrees" && weight() == 0);
+        const auto next = nt::correct(j, n, stories[0], 2, std::nullopt, 6);
+        check("correct: a second one takes the place of the first",
+              next && next != id && !n.get(id) && nt::correction_of(n, 11) == next && weight() == 2);
+        check("correct: without a read to go by, it waits for the distiller",
+              !n.get(next)->read && n.get(next)->evidence.empty());
+        check("correct: the same again is no step", nt::correct(j, n, stories[0], 2, std::nullopt, 7) == 0);
+        j.undo();
+        const bool first_back = nt::correction_of(n, 11) == id && weight() == 0;
+        j.undo();
+        check("A7: corrections undone one by one, exactly", first_back && n.all() == start && n.strays() == 0);
+        const auto even = nt::correct(j, n, stories[1], 0, std::nullopt, 8);
+        check("correct: Neutral with nothing to go by teaches nothing and asks nothing",
+              n.get(even)->read && n.get(even)->evidence.empty());
+        const Read vague{11, 1, "This fits."};
+        const auto asked = nt::correct(j, n, stories[0], -1, vague, 9);
+        check("correct: a read that names no view is left to the distiller", !n.get(asked)->read && weight() == 2);
+
+        // The file.
+        std::string tmpl = (fs::temp_directory_path() / "scoops-selftest-XXXXXX").string();
+        if (!::mkdtemp(tmpl.data())) return 1;
+        const fs::path dir = tmpl, file = dir / "scoops.db";
+        const auto raw = [&](const std::string& sql) {
+            sqlite3* db = nullptr;
+            sqlite3_open(file.c_str(), &db);
+            const bool ok = sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
+            sqlite3_close(db);
+            return ok;
+        };
+        std::int64_t scoop = 0;
+        std::map<Notes::Id, Note> kept;
+        {
+            auto st = model::Store::open(file);
+            if (!st || !(*st)->add_batch(model::sample_batch(1'800'000'000))) return 1;
+            scoop = (**(*st)->last_batch()).scoops.front().id;
+            Notes m(st->get());
+            const Notes::Arriving g(m);
+            m.put(m.fresh_id(), Note{Note::Kind::Comment, scoop, 1, "Good.", true, "Likes it.", "",
+                                     {{"card fees", Axis::View, 2, "Card fees should be capped"}}, std::nullopt});
+            kept = m.all();
+        }
+        check("store: made into a file of s004",
+              raw("DROP TABLE gauge; ALTER TABLE notes DROP COLUMN gauge; PRAGMA user_version = 2"));
+        {
+            auto st = model::Store::open(file);
+            check("store: a file of s004 is brought up to date and keeps its notes",
+                  st && (*st)->notes() && *(*st)->notes() == kept);
+            if (!st) return 1;
+            auto& store = **st;
+            const std::vector<Read> reads{{scoop, -2, "XQZreason"}, {scoop + 1, std::nullopt, ""}};
+            const bool put = store.put_reads(reads, "m1").empty();
+            const auto back = store.reads("m1");
+            check("store: reads come back as they were", put && back && back->size() == 2 && back->at(scoop) == reads[0] &&
+                                                             back->at(scoop + 1) == reads[1]);
+            check("store: reads made against other views do not count", store.reads("m2") && store.reads("m2")->empty());
+            store.put_reads({}, "");
+            bool gone = true;
+            for (const auto& e : fs::directory_iterator(dir)) {
+                std::ifstream f(e.path(), std::ios::binary);
+                const std::string all((std::istreambuf_iterator<char>(f)), {});
+                if (all.find("XQZreason") != std::string::npos) gone = false;
+            }
+            check("store: dropped reads leave no reason on the disk", gone);
+            Notes m(&store);
+            model::NoteJournal jr(m);
+            m.load();
+            auto s = **store.scoop(scoop);
+            nt::correct(jr, m, s, -2, std::nullopt, 3);
+            Notes again(&store);
+            check("store: a correction comes back with its stop",
+                  again.load().empty() && again.all() == m.all() && nt::correction_of(again, scoop));
+        }
+        fs::remove_all(dir);
+    }
+
     // -- Settings ---------------------------------------------------------------
     {
         std::cout << "\n-- settings --\n";
@@ -905,14 +1057,14 @@ int main() {
         const fs::path dir = tmpl, file = dir / "new" / "settings.json";
         check("settings: none yet gives the defaults, and no fetching by itself",
               model::load_settings(file) == model::Settings{} && !model::Settings{}.auto_fetch);
-        const model::Settings mine{"claude-opus-5-6", "claude-sonnet-5-6", true};
+        const model::Settings mine{"claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-6", true};
         check("settings: come back as saved", model::save_settings(file, mine).empty() && model::load_settings(file) == mine);
         std::ofstream(file) << R"({"news_model":"gpt","auto_fetch":"yes"})";
         check("settings: nonsense gives the defaults", model::load_settings(file) == model::Settings{});
         fs::remove_all(dir);
 
         const std::int64_t now = 1'800'000'000, h = 3600;
-        const model::Settings on{"claude-opus-5-6", "claude-haiku-5-5", true};
+        const model::Settings on{"claude-opus-5-6", "claude-haiku-5-5", "claude-haiku-5-5", true};
         check("due: only when turned on, after a first batch, and four hours on",
               model::fetch_due(on, now, now - 4 * h, 0) && !model::fetch_due(on, now, now - 3 * h, 0) &&
               !model::fetch_due(on, now, 0, 0) && !model::fetch_due({}, now, now - 9 * h, 0));

@@ -26,9 +26,15 @@ Reader::~Reader() {
 void Reader::read(model::Notes::Id id, model::DistillInput in) {
     if (waiting(id)) return;
     m_waiting.push_back(id);
+    push({id, std::move(in), 0, {}});
+}
+
+void Reader::read_gauge(int ticket, model::Pass2Input in) { push({0, {}, ticket, std::move(in)}); }
+
+void Reader::push(Job job) {
     {
         const std::lock_guard g(m_lock);
-        m_jobs.push_back({id, std::move(in)});
+        m_jobs.push_back(std::move(job));
     }
     m_more.notify_one();
 }
@@ -56,6 +62,7 @@ void Reader::work() {
             r.trouble = std::string("Something went wrong inside Scoops: ") + e.what() + ".";
         }
         r.id = job.id;
+        r.ticket = job.ticket;
         {
             const std::lock_guard g(m_lock);
             m_results.push_back(std::move(r));
@@ -72,15 +79,24 @@ Reader::Result Reader::one(const Job& job) {
     if (!key) { r.trouble = "The keyring would not give Scoops your key: " + key.error() + "."; return r; }
     if (key->empty()) {
         r.needs_key = true;
-        r.trouble = "Scoops needs your Claude API key before it can read comments.";
+        r.trouble = "Scoops needs your Claude API key before it can do that.";
         return r;
     }
     ApiClient api;
-    const auto answer = ask(api, model::distill_body(job.in), *key, job.in.model, m_cancel);
+    const bool gauge = job.id == 0;
+    const auto& with = gauge ? job.gauge.model : job.in.model;
+    const auto answer = ask(api, gauge ? model::pass2_body(job.gauge) : model::distill_body(job.in), *key, with,
+                            m_cancel);
     r.usage = answer.reply.usage;
-    r.model = answer.reply.model.empty() ? job.in.model : answer.reply.model;
+    r.model = answer.reply.model.empty() ? with : answer.reply.model;
     r.trouble = answer.trouble;
     if (!r.trouble.empty()) return r;
+    if (gauge) {
+        auto reads = model::read_pass2(answer.reply.text, job.gauge);
+        if (reads) r.reads = std::move(*reads);
+        else       r.trouble = reads.error();
+        return r;
+    }
     auto what = model::read_distilled(answer.reply.text, job.in);
     if (what) r.what = std::move(*what);
     else      r.trouble = what.error();

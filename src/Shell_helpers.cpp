@@ -49,7 +49,7 @@ void Shell::open_store() {
     if (store) {
         m_store = std::move(*store);
         m_learning = std::make_unique<Learning>(*m_store);
-        m_learning->set_reader_model(m_settings.reader_model);
+        m_learning->set_models(m_settings.reader_model, m_settings.gauge_model);
         m_learning->signal_changed().connect(sigc::mem_fun(*this, &Shell::on_learned));
         m_learning->signal_say().connect(sigc::mem_fun(*this, &Shell::notice));
         m_learning->signal_needs_key().connect(sigc::mem_fun(*this, &Shell::on_claude));
@@ -76,8 +76,8 @@ void Shell::show_news() {
     const auto& b = **batch;
     m_last_batch = b.fetched;
     m_scoops = b.scoops;
-    m_importance->show_scoops(model::order::importance(m_scoops), *m_learning);
-    show_interests();
+    m_learning->set_scoops(m_scoops);
+    show_cards();
     m_batch_words = " by " + model::model_name(b.model) + ".";
     if (b.dropped > 0)
         m_batch_words += " " + std::to_string(b.dropped) + (b.dropped == 1 ? " story" : " stories") +
@@ -87,13 +87,38 @@ void Shell::show_news() {
         lg->info("showing batch {}: {} scoop(s) stored", b.id, b.scoops.size());
 }
 
-void Shell::show_interests() {
+// The filter works on the whole batch, before either order picks its ten, so an
+// opposing story further down can still be found.
+std::vector<model::Scoop> Shell::passing() const {
+    if (!m_opposing || !m_learning) return m_scoops;
+    std::vector<model::Scoop> out;
+    for (const auto& s : m_scoops)
+        if (model::opposes(m_learning->gauge(s.id).score)) out.push_back(s);
+    return out;
+}
+
+std::vector<std::int64_t> Shell::passing_ids() const {
+    std::vector<std::int64_t> out;
+    for (const auto& s : passing()) out.push_back(s.id);
+    return out;
+}
+
+void Shell::show_cards() {
     if (!m_learning) return;
+    const auto scoops = passing();
+    m_passing = passing_ids();
+    m_importance->show_scoops(model::order::importance(scoops), *m_learning);
     std::vector<model::order::Interest> likes;
     for (const auto& w : model::weights(m_learning->notes()))
         if (w.axis == model::Axis::Interest) likes.push_back({w.subject, w.value});
     m_hidden = model::hidden_subjects(m_learning->notes());
-    m_interests->show_scoops(model::order::interests(m_scoops, likes, m_hidden), *m_learning);
+    m_interests->show_scoops(model::order::interests(scoops, likes, m_hidden), *m_learning);
+    for (auto* p : {m_importance, m_interests}) {
+        p->set_empty(!m_scoops.empty() && m_opposing ? "No story here reads Opposes."
+                     : !m_scoops.empty()             ? "Every story today is on a subject you are not interested in."
+                                                     : "");
+        p->refresh_choices();
+    }
 }
 
 void Shell::set_status(const std::string& s) {

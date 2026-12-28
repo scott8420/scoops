@@ -65,6 +65,7 @@ private:
     void on_claude();                            // category: handler: key, model, cost
     void on_refresh();                           // category: handler
     void on_fetched(const Fetcher::Outcome& o);  // category: handler
+    void on_opposing();                          // category: handler: the filter, on or off
     void on_undo();                              // category: handler: typing first, then choices
     void on_redo();                              // category: handler
     void on_learned();                           // category: handler: a choice was made or taken back
@@ -74,7 +75,9 @@ private:
 
     void open_store();                           // category: helper: settings and the story file
     void show_news();                            // category: helper: the last batch -> the cards
-    void show_interests();                       // category: helper: My interests, chosen and ordered
+    void show_cards();                           // category: helper: both pages, chosen and ordered
+    std::vector<model::Scoop> passing() const;   // category: helper: all, or the opposing ones
+    std::vector<std::int64_t> passing_ids() const;  // category: helper
     void set_status(const std::string& s);       // category: helper: the line on both news pages
     void notice(const std::string& s);           // category: helper: a passing line under any page
     bool typing(const char* action);             // category: helper: undo inside a text box
@@ -104,7 +107,9 @@ private:
     std::unique_ptr<model::Store> m_store;       // this thread's connection
     std::unique_ptr<Learning>     m_learning;    // uses m_store
     std::vector<model::Scoop> m_scoops;          // the batch showing, all of it
-    std::vector<std::string>  m_hidden;          // what My interests was last drawn without
+    bool                      m_opposing = false;   // only stories whose gauge reads Opposes
+    std::vector<std::string>  m_hidden;          // what the cards were last drawn with: hidden subjects,
+    std::vector<std::int64_t> m_passing;         // and the stories let through
     std::int64_t    m_last_batch = 0;            // when; 0 = none yet
     std::int64_t    m_last_try = 0;
     std::string     m_batch_words;               // who wrote it, how many were dropped
