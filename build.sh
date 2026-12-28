@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Scoops build. Deps (Ubuntu/Debian): libgtkmm-4.0-dev libspdlog-dev libsqlite3-dev cmake g++.
+# Scoops build. Deps (Ubuntu/Debian): libgtkmm-4.0-dev libspdlog-dev libsqlite3-dev
+# libsoup-3.0-dev libsecret-1-dev cmake g++.
 set -e
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
@@ -17,6 +18,8 @@ DEPS=(
     "req|cmd:glib-compile-resources|GLib tools (pack the icons)|glib2-devel|libglib2.0-dev-bin|glib2-devel"
     "req|pc:gtkmm-4.0|gtkmm 4 (the windows and buttons)|gtkmm4.0-devel|libgtkmm-4.0-dev|gtkmm-4.0"
     "req|pc:sqlite3|SQLite (keeps the stories)|sqlite-devel|libsqlite3-dev|sqlite"
+    "req|pc:libsoup-3.0|libsoup 3 (talks to the Claude API)|libsoup3-devel|libsoup-3.0-dev|libsoup3"
+    "req|pc:libsecret-1|libsecret (the GNOME keyring)|libsecret-devel|libsecret-1-dev|libsecret"
     "req|pc:spdlog,hdr:spdlog/spdlog.h|spdlog (logging)|spdlog-devel|libspdlog-dev|spdlog"
 )
 

@@ -15,6 +15,13 @@ std::string lower(std::string_view s) {
     for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return out;
 }
+std::string day(std::int64_t when) {
+    const auto t = static_cast<std::time_t>(when);
+    std::tm tm{};
+    if (!localtime_r(&t, &tm)) return "";
+    char buf[32];
+    return {buf, std::strftime(buf, sizeof buf, "%Y-%m-%d", &tm)};
+}
 }  // namespace
 
 std::string problem(const Scoop& s) {
@@ -54,11 +61,16 @@ std::string ago(std::int64_t now, std::int64_t then) {
     if (gone >= 0 && gone < 3600)  return std::to_string(gone / 60) + " min ago";
     if (gone >= 0 && gone < 86400) return std::to_string(gone / 3600) + " h ago";
     if (gone >= 0 && days < 7)     return days == 1 ? "1 day ago" : std::to_string(days) + " days ago";
-    const auto t = static_cast<std::time_t>(then);
-    std::tm tm{};
-    if (!localtime_r(&t, &tm)) return "";
-    char buf[32];
-    return {buf, std::strftime(buf, sizeof buf, "%Y-%m-%d", &tm)};
+    return day(then);
+}
+
+std::string when(std::int64_t now, const Source& s) {
+    if (!s.time) return "no time given";
+    if (!s.day_only) return ago(now, *s.time);
+    const auto d = day(*s.time);
+    if (d == day(now)) return "today";
+    if (d == day(now - 86400)) return "yesterday";
+    return d;
 }
 
 }  // namespace scoops::model

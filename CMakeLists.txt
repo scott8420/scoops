@@ -12,25 +12,31 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTKMM REQUIRED gtkmm-4.0)
 find_package(spdlog REQUIRED)
 pkg_check_modules(SQLITE REQUIRED IMPORTED_TARGET sqlite3)
-# libsoup 3 and libsecret join with the code that needs them (s003).
+pkg_check_modules(SOUP REQUIRED IMPORTED_TARGET libsoup-3.0)
+pkg_check_modules(SECRET REQUIRED IMPORTED_TARGET libsecret-1)
 
 # -- scoops_model: no GTK, no network. Links neither, on purpose, so a stray
 # include under model/ fails to build. third_party/ is nlohmann/json, one header.
 add_library(scoops_model STATIC
     src/model/Look.cpp
     src/model/Order.cpp
-    src/model/Sample.cpp
+    src/model/Pass1.cpp
+    src/model/Reply.cpp
     src/model/Scoop.cpp
+    src/model/Settings.cpp
     src/model/Shortcuts.cpp
+    src/model/Sources.cpp
     src/model/Store.cpp
+    src/model/Usage.cpp
 )
 target_include_directories(scoops_model PUBLIC include)
 target_include_directories(scoops_model SYSTEM PRIVATE third_party)
 target_link_libraries(scoops_model PRIVATE PkgConfig::SQLITE)
 
 # -- The headless checks. Stones is Cairn's demo model: a test fixture that
-# keeps the undo journal exercised until s004.
-add_executable(scoops_selftest src/model/selftest.cpp src/model/Stones.cpp)
+# keeps the undo journal exercised until s004; Sample is made-up stories.
+add_executable(scoops_selftest src/model/selftest.cpp src/model/Stones.cpp src/model/Sample.cpp)
+target_include_directories(scoops_selftest SYSTEM PRIVATE third_party)
 target_link_libraries(scoops_selftest PRIVATE scoops_model PkgConfig::SQLITE)
 target_compile_definitions(scoops_selftest PRIVATE
     SCOOPS_LOOK_CSS="${CMAKE_CURRENT_SOURCE_DIR}/resources/look.css")
@@ -61,9 +67,13 @@ add_executable(scoops
     src/Shell_bindings.cpp
     src/Shell_handlers.cpp
     src/Shell_helpers.cpp
+    src/Fetcher.cpp
+    src/ApiClient.cpp
+    src/Keyring.cpp
     src/NewsPage.cpp
     src/ScoopCard.cpp
     src/Gauge.cpp
+    src/ClaudeDialog.cpp
     src/AboutWindow.cpp
     src/ShortcutsDialog.cpp
     src/Registry.cpp
@@ -71,6 +81,7 @@ add_executable(scoops
 )
 target_include_directories(scoops PRIVATE include ${GTKMM_INCLUDE_DIRS})
 target_link_directories(scoops    PRIVATE ${GTKMM_LIBRARY_DIRS})
-target_link_libraries(scoops      PRIVATE ${GTKMM_LIBRARIES} scoops_model spdlog::spdlog)
+target_link_libraries(scoops      PRIVATE ${GTKMM_LIBRARIES} scoops_model
+                      PkgConfig::SOUP PkgConfig::SECRET spdlog::spdlog)
 target_compile_options(scoops     PRIVATE ${GTKMM_CFLAGS_OTHER})
 target_compile_definitions(scoops PRIVATE SCOOPS_VERSION="${PROJECT_VERSION}")

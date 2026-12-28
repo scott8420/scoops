@@ -8,6 +8,8 @@ namespace scoops {
 void Shell::bind_actions() {
     add_action("dump-registry", sigc::mem_fun(*this, &Shell::on_dump_registry));
     add_action("shortcuts",     sigc::mem_fun(*this, &Shell::on_shortcuts));
+    add_action("claude",        sigc::mem_fun(*this, &Shell::on_claude));
+    add_action("refresh",       sigc::mem_fun(*this, &Shell::on_refresh));
     add_action("about",         sigc::mem_fun(*this, &Shell::on_about));
     add_action("quit",          [this] { close(); });
 }

@@ -122,6 +122,10 @@ Gtk::Widget* Shell::build_empty_page(const model::look::NavEntry& e) {  // zone
 
 Glib::RefPtr<Gio::Menu> Shell::build_menu() {  // zone
     auto menu = Gio::Menu::create();
+    auto news = Gio::Menu::create();
+    news->append("Refresh", "win.refresh");
+    news->append("Claude and cost\u2026", "win.claude");
+    menu->append_section("", news);
     auto help = Gio::Menu::create();
     help->append("Keyboard shortcuts", "win.shortcuts");
     help->append("About Scoops", "win.about");

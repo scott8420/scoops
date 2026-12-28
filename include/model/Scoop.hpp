@@ -14,6 +14,7 @@ struct Source {
     std::string title;                      // the article's own title
     std::string url;
     std::optional<std::int64_t> time;       // Unix seconds; empty = the source gave none
+    bool        day_only = false;           // it named a day and no hour
     bool operator==(const Source&) const = default;
 };
 
@@ -40,16 +41,14 @@ struct Scoop {
 struct Batch {
     std::int64_t       id = 0;
     std::int64_t       fetched = 0;         // Unix seconds
-    std::string        model;               // the model that answered, or kSampleModel
+    std::string        model;               // the model that answered
     int                dropped = 0;
     std::vector<Scoop> scoops;
     bool operator==(const Batch&) const = default;
 };
 
-inline constexpr const char* kSampleModel = "sample";   // made-up stories, no request
-
 // What makes a scoop unfit to store, in plain words; empty = fine.
-// RULES 8: no source link, no scoop. (That the link is REAL is s003's check.)
+// RULES 8: no source link, no scoop. (That the link is REAL is model/Sources' check.)
 std::string problem(const Scoop& s);
 
 // The site a web link really goes to ("example.com"); empty if it is not an
@@ -58,5 +57,9 @@ std::string site(std::string_view url);
 
 // "just now", "5 min ago", "3 h ago", "2 days ago", then the date.
 std::string ago(std::int64_t now, std::int64_t then);
+
+// A source's time in words: ago(), or "today" and "yesterday" when all that is
+// known is the day, or "no time given".
+std::string when(std::int64_t now, const Source& s);
 
 }  // namespace scoops::model

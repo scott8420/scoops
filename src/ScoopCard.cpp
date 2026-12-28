@@ -77,7 +77,7 @@ void ScoopCard::refresh_times(std::int64_t now) {
         out += "<a href=\"" + Glib::Markup::escape_text(s.url) + "\" title=\"" +
                Glib::Markup::escape_text(Glib::Markup::escape_text(s.title)) + "\">" +
                Glib::Markup::escape_text(site) + "</a> " +
-               (s.time ? model::ago(now, *s.time) : std::string("(no time given)"));
+               model::when(now, s);
     }
     if (out == m_sources_markup) return;                 // keeps the keyboard's place on a link
     m_sources_markup = out;

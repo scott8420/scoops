@@ -3,6 +3,10 @@
 //   ./build/scoops_selftest
 
 #include "model/Look.hpp"
+#include "model/Pass1.hpp"
+#include "model/Reply.hpp"
+#include "model/Settings.hpp"
+#include "model/Sources.hpp"
 #include "model/Order.hpp"
 #include "model/Sample.hpp"
 #include "model/Scoop.hpp"
@@ -11,11 +15,13 @@
 #include "model/Store.hpp"
 #include "model/Undo.hpp"
 
+#include <json.hpp>
 #include <sqlite3.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -348,7 +354,7 @@ int main() {
               model::ago(t, t - 8 * 86400).size() == 10 && model::ago(t, t + 86400).size() == 10);
 
         const auto sample = model::sample_batch(t);
-        bool sound = sample.scoops.size() == 15 && sample.model == model::kSampleModel;
+        bool sound = sample.scoops.size() == 15;
         std::string why;
         for (const auto& s : sample.scoops) {
             if (const auto p = model::problem(s); !p.empty()) { sound = false; why = s.headline + ": " + p; }
@@ -408,6 +414,15 @@ int main() {
             const auto none = (*st)->last_batch();
             check("store: a new file has no batch, and that is not an error", none && !*none);
             check("store: goes in", (*st)->add_batch(sample).has_value());
+            const auto free = (*st)->spent(0);
+            check("store: nothing spent yet", free && free->last == 0 && free->all == 0);
+            model::Usage u{100, 0, 5, 50, 3, 0.25};
+            (*st)->add_usage(1000, "news", "claude-opus-5-6", u);
+            u.dollars = 0.5;
+            (*st)->add_usage(2000, "news", "claude-opus-5-6", u);
+            const auto sum = (*st)->spent(1500);
+            check("store: the last fetch, this month, all time",
+                  sum && sum->last == 0.5 && sum->month == 0.5 && sum->all == 0.75);
             check("store: only the owner can read it",
                   mode(file) == 0600 && mode(file.string() + "-wal") == 0600);
 
@@ -447,6 +462,180 @@ int main() {
         std::ofstream(dir / "junk.db") << std::string(4096, 'x');
         check("store: a file that is not a database is an error", !Store::open(dir / "junk.db"));
         fs::remove_all(dir);
+    }
+
+    // -- Pass 1: what it asks, and what it believes -----------------------------
+    {
+        std::cout << "\n-- writing the news --\n";
+        using nlohmann::json;
+        const std::int64_t now = 1'800'000'000;
+        const auto body = model::pass1_body({"claude-opus-5-6", "2026-12-28"});
+        const auto j = json::parse(body);
+        check("pass 1: the same input gives the same request, byte for byte",
+              body == model::pass1_body({"claude-opus-5-6", "2026-12-28"}));
+        std::string keys;
+        for (const auto& [k, v] : j.items()) keys += k + " ";
+        check("pass 1: only the fields it should have",
+              keys == "fallbacks max_tokens messages model output_config stream system tools ", keys);
+        // The core rule, by structure: Pass1Input is a model and a date. A field
+        // added to it stops this line compiling, so nobody adds one by accident.
+        const auto& [only_model, only_today] = model::Pass1Input{"m", "d"};
+        check("pass 1: the request says only the date about today",
+              only_model == "m" && only_today == "d" &&
+              j["messages"].size() == 1 &&
+              j["messages"][0]["content"] == "Today is 2026-12-28. Write today's digest.");
+        check("pass 1: searches are capped and direct",
+              j["tools"][0]["max_uses"] == model::kSearchesPerRequest &&
+              j["tools"][0]["allowed_callers"] == json::array({"direct"}));
+        check("pass 1: Haiku is not asked to fall back",
+              !json::parse(model::pass1_body({"claude-haiku-5-5", "2026-12-28"})).contains("fallbacks"));
+        // Every object in the schema must close itself and require all it names.
+        bool closed = true;
+        const auto walk = [&](const auto& self, const json& n) -> void {
+            if (n.is_object() && n.value("type", json()) == "object" && n.contains("properties"))
+                if (n.value("additionalProperties", json(true)) != false ||
+                    n["required"].size() != n["properties"].size()) closed = false;
+            if (n.is_structured()) for (const auto& c : n) self(self, c);
+        };
+        walk(walk, j["output_config"]["format"]["schema"]);
+        check("pass 1: the answer's schema is closed all the way down", closed);
+        const auto more = json::parse(model::pass1_continue(body, R"([{"type":"x","s":"\u00e9"}])"));
+        auto same = more;
+        same["messages"].erase(1);
+        check("pass 1: a pause sends the answer back and changes nothing else",
+              more["messages"].size() == 2 && more["messages"][1]["role"] == "assistant" &&
+              more["messages"][1]["content"][0]["s"] == "\u00e9" && same == j);
+
+        using model::link_key;
+        check("link: the same page however it is written",
+              link_key("https://www.Example.com/a/?utm_source=x&id=7#top") == link_key("http://example.com/a?id=7"));
+        check("link: different pages stay different",
+              link_key("https://example.com/a?id=7") != link_key("https://example.com/a?id=8") &&
+              link_key("https://example.com/a") != link_key("https://example.org/a") &&
+              link_key("https://example.com/a") != link_key("https://example.com/A"));
+
+        const auto age = [&](const char* w) { return model::read_age(w, now); };
+        check("age: hours, days and dates",
+              age("3 hours ago")->time == now - 10800 && !age("3 hours ago")->day_only &&
+              age("2 days ago")->day_only && age("April 30, 2025")->day_only && age("2025-04-30T10:00:00Z") &&
+              age("April 30, 2025")->time == age("2025-04-30")->time);
+        check("age: anything unclear is no time, not a guess",
+              !age("") && !age("recently") && !age("2 months ago") && !age("April 31, 2025") && !age("Smarch 3, 2025"));
+        check("when: a day is shown as a day",
+              model::when(now, {"", "", now, true}) == "today" &&
+              model::when(now, {"", "", now - 86400, true}) == "yesterday" &&
+              model::when(now, {"", "", std::nullopt, false}) == "no time given");
+
+        model::SourceBook book;
+        book.add({"https://www.example.com/wall", "The wall", "3 hours ago"}, now);
+        book.add({"javascript:alert(1)", "Bad", ""}, now);
+        const auto story = [](const std::string& head, std::vector<std::string> sentences,
+                              std::vector<std::string> sources, int disputed = 0) {
+            auto d = json::array();
+            if (disputed) d.push_back({{"sentence", disputed}, {"who_says", "A says one thing. B says another."}});
+            return json{{"headline", head}, {"sentences", sentences}, {"disputes", d}, {"broad", {"health"}},
+                        {"finer", {"x"}}, {"sources", sources}};
+        };
+        const std::vector<std::string> two{"One.", "Two."};
+        const auto read = [&](std::vector<json> stories) {
+            return model::read_pass1(json{{"scoops", stories}}.dump(), book);
+        };
+        const auto got = read({story("made up", two, {"https://example.com/invented"}),
+                               story("real", two, {"https://example.com/invented", "http://example.com/wall#x",
+                                                   "https://example.com/wall"}, 2),
+                               story("bad dispute", two, {"https://example.com/wall"}, 3),
+                               story("long", {"1.", "2.", "3.", "4."}, {"https://example.com/wall"}),
+                               story("bad link", two, {"javascript:alert(1)"})});
+        check("A4: a story whose link was not in the search is dropped, and counted",
+              got && got->scoops.size() == 1 && got->dropped == 4 && got->why.size() == 4);
+        check("A4: a kept story shows the search's own link, title and time, once",
+              got && got->scoops[0].sources ==
+                         std::vector<model::Source>{{"The wall", "https://www.example.com/wall", now - 10800, false}});
+        check("pass 1: ranks start at 1, disputes count from 0",
+              got && got->scoops[0].rank == 1 && got->scoops[0].disputes[0].sentence == 1);
+        check("pass 1: nothing usable is an error in words",
+              !read({story("x", two, {"https://nowhere.test/"})}) && !read({}) && !model::read_pass1("hello", book));
+        bool quiet = true;
+        for (const auto& w : got->why) if (w.find("made up") != std::string::npos) quiet = false;
+        check("RULES 16: the reasons for the log carry no story text", quiet);
+    }
+
+    // -- The streamed answer ----------------------------------------------------
+    {
+        std::cout << "\n-- reply --\n";
+        const std::string stream =
+            "event: message_start\r\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-6\","
+            "\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\r\n\r\n"
+            "event: ping\ndata: {\"type\":\"ping\"}\n\n: a comment\n\n"
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"server_tool_use\","
+            "\"id\":\"s\",\"name\":\"web_search\",\"input\":{}}}\n\n"
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"query\\\":\"}}\n\n"
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"q\\\"}\"}}\n\n"
+            "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+            "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"web_search_tool_result\",\"content\":"
+            "[{\"type\":\"web_search_result\",\"url\":\"https://example.com/\",\"title\":\"T\",\"page_age\":null}]}}\n\n"
+            "data: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+            "data: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"text_delta\",\"text\":\"caf\"}}\n\n"
+            "data: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"text_delta\",\"text\":\"\u00e9\"}}\n\n"
+            "data: {\"type\":\"something_new\"}\n\n"
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":1000000,"
+            "\"output_tokens\":100000,\"server_tool_use\":{\"web_search_requests\":2}}}\n\n"
+            "data: {\"type\":\"message_stop\"}\n\n";
+        const auto take = [&](std::size_t step) {
+            model::ReplyStream s;
+            for (std::size_t i = 0; i < stream.size(); i += step) s.feed(std::string_view(stream).substr(i, step));
+            return std::pair(s.reply(), s.complete() && s.error().empty() && s.searches_so_far() == 1);
+        };
+        const auto [r, whole] = take(stream.size());
+        check("reply: text, stop reason, pages found",
+              whole && r.text == "caf\u00e9" && r.stop_reason == "end_turn" && r.hits.size() == 1 &&
+              r.hits[0].page_age.empty());
+        check("reply: a tool's input is put back together",
+              nlohmann::json::parse(r.content_json)[0]["input"]["query"] == "q");
+        bool same = true;
+        for (std::size_t step : {1, 2, 7, 64})
+            if (const auto [p, ok] = take(step); !ok || p.text != r.text || p.content_json != r.content_json) same = false;
+        check("reply: the same however the bytes are split", same);
+        check("cost: $4 and $20 a million, a cent a search", std::abs(r.usage.dollars - 6.02) < 1e-9,
+              model::money(r.usage.dollars));
+        check("cost: Haiku costs five times as much past 100,000 tokens",
+              std::abs(model::estimate("claude-haiku-5-5", {100'000, 0, 0, 0, 0, 0}) - 0.01) < 1e-9 &&
+              std::abs(model::estimate("claude-haiku-5-5", {200'000, 0, 0, 0, 0, 0}) - 0.10) < 1e-9);
+        check("cost: in words", model::money(0) == "$0.00" && model::money(0.004) == "under $0.01" &&
+                                model::money(1.239) == "$1.24");
+        model::ReplyStream cut;
+        cut.feed(std::string_view(stream).substr(0, 400));
+        check("reply: a stream cut short is not complete", !cut.complete());
+        model::ReplyStream bad;
+        bad.feed("data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"x\"}}\n\n");
+        check("reply: an error inside the stream", bad.error().find("overloaded") != std::string::npos);
+        check("reply: only a finished or paused answer has nothing to say",
+              model::stop_words("end_turn").empty() && model::stop_words("pause_turn").empty() &&
+              !model::stop_words("refusal").empty() && !model::stop_words("schema_enforcement_failed").empty() &&
+              !model::stop_words("").empty());
+    }
+
+    // -- Settings ---------------------------------------------------------------
+    {
+        std::cout << "\n-- settings --\n";
+        namespace fs = std::filesystem;
+        std::string tmpl = (fs::temp_directory_path() / "scoops-selftest-XXXXXX").string();
+        if (!::mkdtemp(tmpl.data())) return 1;
+        const fs::path dir = tmpl, file = dir / "new" / "settings.json";
+        check("settings: none yet gives the defaults, and no fetching by itself",
+              model::load_settings(file) == model::Settings{} && !model::Settings{}.auto_fetch);
+        const model::Settings mine{"claude-haiku-5-5", true};
+        check("settings: come back as saved", model::save_settings(file, mine).empty() && model::load_settings(file) == mine);
+        std::ofstream(file) << R"({"news_model":"gpt","auto_fetch":"yes"})";
+        check("settings: nonsense gives the defaults", model::load_settings(file) == model::Settings{});
+        fs::remove_all(dir);
+
+        const std::int64_t now = 1'800'000'000, h = 3600;
+        const model::Settings on{"claude-opus-5-6", true};
+        check("due: only when turned on, after a first batch, and four hours on",
+              model::fetch_due(on, now, now - 4 * h, 0) && !model::fetch_due(on, now, now - 3 * h, 0) &&
+              !model::fetch_due(on, now, 0, 0) && !model::fetch_due({}, now, now - 9 * h, 0));
+        check("due: a failed try waits its four hours too", !model::fetch_due(on, now, now - 9 * h, now - h));
     }
 
     std::cout << "-----------------------------------------------\n";

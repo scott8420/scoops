@@ -1,6 +1,6 @@
 #pragma once
-// model/Sample.hpp -- made-up stories from a made-up place, so the cards can be
-// seen before anything is fetched. Goes when the first real fetch works (s003).
+// model/Sample.hpp -- made-up stories from a made-up place, for the selftest.
+// Not in the app.
 #include "model/Scoop.hpp"
 
 namespace scoops::model {
