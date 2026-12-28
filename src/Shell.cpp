@@ -1,5 +1,6 @@
 #include "Shell.hpp"
 #include "AboutWindow.hpp"      // complete types for the unique_ptrs in ~Shell()
+#include "ClaudeDialog.hpp"
 #include "Log.hpp"
 #include "Registry.hpp"
 #include "ShortcutsDialog.hpp"
@@ -24,7 +25,9 @@ void Shell::build_ui() {
     build_shell();     // zone
     bind_actions();    // bindings
     sync_nav();        // helper: the first page's row and colour
-    load_news();       // helper: the cards
+    open_store();      // helper: settings, the story file
+    show_news();       // helper: the last batch, at once (R6.1)
+    fetch_if_due();    // helper: only if Scott turned that on
     if (auto lg = log::get(log::Area::Shell))
         lg->info("ready -- {} widget(s) registered", registry::size());
 }

@@ -1,7 +1,9 @@
 #pragma once
 #include "widgets/Widgets.hpp"
 #include "model/Look.hpp"
+#include "model/Settings.hpp"
 #include "model/Store.hpp"
+#include "Fetcher.hpp"
 
 #include <giomm/menu.h>
 #include <gtkmm/applicationwindow.h>
@@ -24,11 +26,13 @@
 //   "Where is the window built?"         -> Shell_zones.cpp   (build_shell)
 //   "Where does the sidebar come from?"  -> model/Look.cpp    (scoops_nav)
 //   "What changes the page's colour?"    -> Shell_helpers.cpp (sync_nav)
-//   "Where do the stories come from?"    -> Shell_helpers.cpp (load_news)
+//   "Where do the stories come from?"    -> Shell_helpers.cpp (show_news)
+//   "Who fetches them?"                  -> Fetcher.cpp       (fetch)
 // ─────────────────────────────────────────────────────────────────────────────
 namespace scoops {
 
 class AboutWindow;
+class ClaudeDialog;
 class NewsPage;
 class ShortcutsDialog;
 
@@ -52,10 +56,19 @@ private:
     void on_dump_registry();                     // category: handler
     void on_shortcuts();                         // category: handler
     void on_about();                             // category: handler
+    void on_claude();                            // category: handler: key, model, cost
+    void on_refresh();                           // category: handler
+    void on_fetched(const Fetcher::Outcome& o);  // category: handler
+    void on_settings(const model::Settings& s);  // category: handler
 
     void sync_nav();                             // category: helper: the page showing -> its row + the window's tint
 
-    void load_news();                            // category: helper: the story file -> the cards
+    void open_store();                           // category: helper: settings and the story file
+    void show_news();                            // category: helper: the last batch -> the cards
+    void show_cost();                            // category: helper: on the page and in the dialog
+    void start_fetch();                          // category: helper
+    bool fetch_if_due();                         // category: helper: at launch, then every few minutes
+    model::Store::Spent spent() const;           // category: helper
 
     // The sidebar as data. A row's index is its index here.
     const std::vector<model::look::NavEntry> m_nav = model::look::scoops_nav();
@@ -71,9 +84,16 @@ private:
     NewsPage*           m_importance = nullptr;  // owned by m_stack
 
     std::unique_ptr<model::Store> m_store;       // this thread's connection
+    std::int64_t    m_last_batch = 0;            // when; 0 = none yet
+    std::int64_t    m_last_try = 0;
+    std::string     m_batch_words;               // who wrote it, how many were dropped
+    model::Settings m_settings;
+    std::unique_ptr<ClaudeDialog> m_claude;      // hide-on-close, built on first open
 
     std::unique_ptr<AboutWindow>     m_about;       // hide-on-close, built on first open
     std::unique_ptr<ShortcutsDialog> m_shortcuts;   // same
+
+    std::unique_ptr<Fetcher> m_fetcher;          // last, so it stops before anything it reports to goes
 };
 
 }  // namespace scoops

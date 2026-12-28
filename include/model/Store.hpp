@@ -7,6 +7,7 @@
 //
 // One Store is one connection: use it from the thread that opened it.
 #include "model/Scoop.hpp"
+#include "model/Usage.hpp"
 
 #include <expected>
 #include <filesystem>
@@ -34,6 +35,13 @@ public:
 
     // The newest fetch, scoops in rank order. Empty when there is none yet.
     Result<std::optional<Batch>> last_batch() const;
+
+    // What a fetch used, whether or not it brought anything back: a failed
+    // request can still be billed. `purpose` is which request it was ("news").
+    Result<std::int64_t> add_usage(std::int64_t time, const std::string& purpose, const std::string& model,
+                                   const Usage& usage);
+    struct Spent { double last = 0, month = 0, all = 0; };   // estimated dollars
+    Result<Spent> spent(std::int64_t month_start) const;
 
 private:
     explicit Store(sqlite3* db) : m_db(db) {}

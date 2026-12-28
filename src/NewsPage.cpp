@@ -18,8 +18,22 @@ NewsPage::NewsPage(const std::string& id, const std::string& title, const std::s
         l.set_wrap(true);
         m_column.append(l);
     };
-    line(*Gtk::make_managed<Gtk::Label>(title), "hero-title");
+    auto* top = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 12);
+    auto* name = Gtk::make_managed<Gtk::Label>(title);
+    name->add_css_class("hero-title");
+    name->set_xalign(0.0f);
+    name->set_hexpand(true);
+    top->append(*name);
+    top->append(m_spinner);
+    m_refresh.add_css_class("act");
+    m_refresh.set_valign(Gtk::Align::CENTER);
+    m_refresh.set_action_name("win.refresh");
+    m_refresh.set_tooltip_text("Fetch the news now (Ctrl+R). Each fetch costs money.");
+    top->append(m_refresh);
+    m_column.append(*top);
     line(*Gtk::make_managed<Gtk::Label>(sub), "hero-sub");
+    line(m_fetched, "dim");
+    m_fetched.set_visible(false);
     line(m_status, "news-status");
     m_status.set_visible(false);
     m_column.append(m_list);
@@ -44,7 +58,26 @@ void NewsPage::set_status(const std::string& plain_sentence) {
     m_status.set_visible(!plain_sentence.empty());
 }
 
+void NewsPage::set_busy(bool busy) {
+    m_spinner.set_spinning(busy);
+    m_refresh.set_label(busy ? "Fetching\u2026" : "Refresh");
+}
+
+void NewsPage::set_fetched(std::int64_t time, const std::string& rest) {
+    m_fetched_at = time;
+    m_fetched_rest = rest;
+    m_fetched.set_visible(time > 0);
+    show_age();
+}
+
+void NewsPage::show_age() {
+    if (m_fetched_at > 0)
+        m_fetched.set_text("Fetched " + model::ago(static_cast<std::int64_t>(std::time(nullptr)), m_fetched_at) +
+                           m_fetched_rest);
+}
+
 bool NewsPage::tick() {
+    show_age();
     const auto now = static_cast<std::int64_t>(std::time(nullptr));
     for (auto* c : m_cards) c->refresh_times(now);
     return true;

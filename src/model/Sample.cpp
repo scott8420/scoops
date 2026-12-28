@@ -11,7 +11,7 @@ Batch sample_batch(std::int64_t now) {
                       net = "https://example.net/";
     Batch b;
     b.fetched = now;
-    b.model   = kSampleModel;
+    b.model   = "made-up";
     b.scoops  = {
         {0, 1, "Port Alder approves a 4.2 billion flood wall",
          {"The Port Alder council voted 11 to 4 on Monday to build a nine-mile flood wall along the harbor.",

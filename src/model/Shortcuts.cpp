@@ -110,6 +110,8 @@ const std::vector<ShortcutSpec>& shortcut_registry() {
          "Write the list of live widgets to the log"},
 
         {"General", "win.about",     {"F1"}, "", "About Scoops"},
+        {"General", "win.claude",    {"<Ctrl>comma"}, "", "Claude and cost: key, model, spending"},
+        {"General", "win.refresh",   {"<Ctrl>r", "F5"}, "", "Fetch the news now"},
         {"General", "win.shortcuts", {"<Ctrl>question", "<Ctrl>slash"}, "",
          "Keyboard shortcuts (this window)"},
         {"General", "win.quit",      {"<Ctrl>q"}, "", "Quit"},

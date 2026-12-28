@@ -3,8 +3,13 @@
 A small news reader for GNOME. Open it and it brings back the news as short,
 plain scoops with sources, and no slant or hoopla.
 
-**Status:** early. The window, its colors and the news cards are here, showing
-made-up sample stories. It does not fetch any news yet.
+**Status:** early. It fetches the day's news with the Claude API and shows it as
+cards. Every story keeps only the links the web search really returned.
+
+It needs your own Claude API key, which it keeps in the GNOME keyring. The API is
+billed separately from a Claude subscription; the app shows an estimate of what
+each fetch cost. It fetches only when you press Refresh, until you turn on
+fetching by itself.
 
 ## Build and run
 
@@ -14,9 +19,9 @@ made-up sample stories. It does not fetch any news yet.
 ./build/scoops
 ```
 
-Fedora: `sudo dnf install gtkmm4.0-devel spdlog-devel sqlite-devel glib2-devel cmake gcc-c++`
+Fedora: `sudo dnf install gtkmm4.0-devel spdlog-devel sqlite-devel libsoup3-devel libsecret-devel glib2-devel cmake gcc-c++`
 
-Ubuntu: `sudo apt install libgtkmm-4.0-dev libspdlog-dev libsqlite3-dev cmake g++`
+Ubuntu: `sudo apt install libgtkmm-4.0-dev libspdlog-dev libsqlite3-dev libsoup-3.0-dev libsecret-1-dev cmake g++`
 
 ## Install
 

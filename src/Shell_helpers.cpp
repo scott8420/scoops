@@ -1,9 +1,10 @@
 #include "Shell.hpp"
+#include "ClaudeDialog.hpp"
 #include "Log.hpp"
 #include "NewsPage.hpp"
 #include "model/Order.hpp"
-#include "model/Sample.hpp"
 
+#include <glibmm/main.h>
 #include <glibmm/miscutils.h>
 
 #include <ctime>
@@ -31,32 +32,77 @@ void Shell::sync_nav() {
     }
 }
 
-// Until the first real fetch (s003) the stories are made up, and live in a file
-// of their own, so none of them can end up among real news.
-void Shell::load_news() {
-    const auto trouble = [this](const std::string& what, const std::string& why) {
-        if (auto lg = log::get(log::Area::Store)) lg->error("{}: {}", what, why);
-        m_importance->set_status(what + ": " + why + ".");
-    };
-    const auto file = std::filesystem::path(Glib::get_user_data_dir()) / "scoops" / "sample.db";
+void Shell::open_store() {
+    m_settings = model::load_settings(std::filesystem::path(Glib::get_user_config_dir()) / "scoops" /
+                                      "settings.json");
+    const auto file = std::filesystem::path(Glib::get_user_data_dir()) / "scoops" / "scoops.db";
+    m_fetcher = std::make_unique<Fetcher>(file);
+    m_fetcher->signal_progress().connect([this](const std::string& doing) {
+        m_importance->set_status(doing + "\u2026");
+    });
+    m_fetcher->signal_done().connect(sigc::mem_fun(*this, &Shell::on_fetched));
+    Glib::signal_timeout().connect_seconds(sigc::mem_fun(*this, &Shell::fetch_if_due), 300);
+
     auto store = model::Store::open(file);
-    if (!store) return trouble("Scoops could not open its story file", store.error());
-    m_store = std::move(*store);
-
-    auto batch = m_store->last_batch();
-    if (batch && !*batch) {
-        if (auto added = m_store->add_batch(model::sample_batch(std::time(nullptr))); !added)
-            return trouble("Scoops could not save its stories", added.error());
-        batch = m_store->last_batch();
+    if (store) {
+        m_store = std::move(*store);
+    } else {
+        if (auto lg = log::get(log::Area::Store)) lg->error("open: {}", store.error());
+        m_importance->set_status("Scoops could not open its story file: " + store.error() + ".");
     }
-    if (!batch) return trouble("Scoops could not read its stories", batch.error());
-    if (!*batch) return;
+}
 
-    m_importance->show_scoops(model::order::importance((*batch)->scoops));
-    if ((*batch)->model == model::kSampleModel)
-        m_importance->set_status("Sample stories, all made up. Scoops does not fetch news yet.");
+void Shell::show_news() {
+    if (!m_store) return;
+    const auto batch = m_store->last_batch();
+    if (!batch) {
+        if (auto lg = log::get(log::Area::Store)) lg->error("read: {}", batch.error());
+        m_importance->set_status("Scoops could not read its stories: " + batch.error() + ".");
+        return;
+    }
+    if (!*batch) {
+        m_importance->set_status("No news yet. Press Refresh to fetch some.");
+        return;
+    }
+    const auto& b = **batch;
+    m_last_batch = b.fetched;
+    m_importance->show_scoops(model::order::importance(b.scoops));
+    m_batch_words = " by " + model::model_name(b.model) + ".";
+    if (b.dropped > 0)
+        m_batch_words += " " + std::to_string(b.dropped) + (b.dropped == 1 ? " story" : " stories") +
+                         " did not pass the checks.";
+    show_cost();
     if (auto lg = log::get(log::Area::Store))
-        lg->info("showing batch {}: {} scoop(s) stored", (*batch)->id, (*batch)->scoops.size());
+        lg->info("showing batch {}: {} scoop(s) stored", b.id, b.scoops.size());
+}
+
+void Shell::show_cost() {
+    const auto cost = spent();
+    if (m_claude) m_claude->show_cost(cost);
+    m_importance->set_fetched(m_last_batch, m_batch_words + " Last fetch about " + model::money(cost.last) +
+                                                ", this month about " + model::money(cost.month) + ".");
+}
+
+void Shell::start_fetch() {
+    if (!m_fetcher->start(m_settings.news_model)) return;    // one at a time
+    m_last_try = std::time(nullptr);
+    m_importance->set_busy(true);
+}
+
+bool Shell::fetch_if_due() {
+    if (m_store && model::fetch_due(m_settings, std::time(nullptr), m_last_batch, m_last_try)) start_fetch();
+    return true;                                             // keep asking
+}
+
+model::Store::Spent Shell::spent() const {
+    if (!m_store) return {};
+    const auto t = std::time(nullptr);
+    std::tm tm{};
+    localtime_r(&t, &tm);
+    tm.tm_mday = 1;
+    tm.tm_hour = tm.tm_min = tm.tm_sec = 0;
+    tm.tm_isdst = -1;
+    return m_store->spent(std::mktime(&tm)).value_or(model::Store::Spent{});
 }
 
 }  // namespace scoops
