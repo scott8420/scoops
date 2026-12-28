@@ -46,7 +46,7 @@ struct Note {
     std::string           meaning;           // Comment: the distilled line
     std::string           tone;              // Comment: scoop wording Scott objected to
     std::vector<Evidence> evidence;
-    std::optional<int>    gauge;             // Comment: where Scott set this story's gauge
+    std::optional<int>    gauge = {};        // Comment: where Scott set this story's gauge
     bool operator==(const Note&) const = default;
 };
 
