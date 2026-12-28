@@ -10,6 +10,7 @@ namespace scoops::model {
 struct Settings {
     std::string news_model = "claude-haiku-5-5";     // Scott's pick, 2026-12-28
     std::string reader_model = "claude-haiku-5-5";   // reads comments
+    std::string gauge_model = "claude-haiku-5-5";    // reads the gauge
     bool        auto_fetch = false;      // off until Scott turns it on: it spends money
     bool operator==(const Settings&) const = default;
 };

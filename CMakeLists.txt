@@ -23,6 +23,7 @@ add_library(scoops_model STATIC
     src/model/Notes.cpp
     src/model/Order.cpp
     src/model/Pass1.cpp
+    src/model/Pass2.cpp
     src/model/Reply.cpp
     src/model/Scoop.cpp
     src/model/Settings.cpp

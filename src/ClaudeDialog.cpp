@@ -75,6 +75,7 @@ ClaudeDialog::ClaudeDialog() {
     };
     pick("Model that writes the news", m_model);
     pick("Model that reads your comments", m_reader);
+    pick("Model that reads the gauge", m_gauge);
     auto* by_itself = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 12);
     auto* auto_label = text("Fetch by itself, at most every 4 hours", "scoop-text");
     auto_label->set_hexpand(true);
@@ -105,6 +106,7 @@ void ClaudeDialog::show(Gtk::Window& parent, const model::Settings& s, const mod
     for (guint i = 0; i < all.size(); ++i) {
         if (all[i].id == s.news_model)   m_model.set_selected(i);
         if (all[i].id == s.reader_model) m_reader.set_selected(i);
+        if (all[i].id == s.gauge_model)  m_gauge.set_selected(i);
     }
     m_auto.set_active(s.auto_fetch);
     m_painting = false;
@@ -126,6 +128,7 @@ void ClaudeDialog::on_choice() {
     const auto& all = model::models();
     if (const auto i = m_model.get_selected(); i < all.size()) m_settings.news_model = all[i].id;
     if (const auto i = m_reader.get_selected(); i < all.size()) m_settings.reader_model = all[i].id;
+    if (const auto i = m_gauge.get_selected(); i < all.size()) m_settings.gauge_model = all[i].id;
     m_settings.auto_fetch = m_auto.get_active();
     m_changed.emit(m_settings);
 }

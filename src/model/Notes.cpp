@@ -174,6 +174,56 @@ Notes::Id comment(NoteJournal& j, Notes& n, const Scoop& s, const std::string& t
     return n.get(made) ? made : 0;
 }
 
+std::optional<Notes::Id> correction_of(const Notes& n, std::int64_t scoop) {
+    for (const auto& [id, note] : n.all())
+        if (note.gauge && note.scoop == scoop) return id;
+    return std::nullopt;
+}
+
+namespace {
+bool names(const std::string& sentence, const std::string& subject) {
+    return std::search(sentence.begin(), sentence.end(), subject.begin(), subject.end(),
+                       [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); }) !=
+           sentence.end();
+}
+}  // namespace
+
+Notes::Id correct(NoteJournal& j, Notes& n, const Scoop& s, int stop, const std::optional<Read>& read,
+                  std::int64_t now) {
+    stop = std::clamp(stop, -kMostStop, kMostStop);
+    const auto old = correction_of(n, s.id);
+    if (old && n.get(*old)->gauge == stop) return 0;
+    Note note;
+    note.scoop = s.id;
+    note.time = now;
+    note.text = "Gauge set to " + stop_name(stop);
+    note.gauge = stop;
+    note.read = stop == 0;
+    if (note.read) note.meaning = "This story is neutral to you.";
+
+    if (read && read->score && *read->score != 0) {
+        std::vector<Weight> about;
+        for (const auto& w : weights(n))
+            if (w.axis == Axis::View && names(read->reason, w.subject)) about.push_back(w);
+        if (about.size() == 1 && about[0].value != 0) {
+            // The read and the weight say which way the story goes for the position.
+            const int way = (*read->score > 0) == (about[0].value > 0) ? 1 : -1;
+            const int step = std::clamp(way * (stop - *read->score), -2, 2);
+            if (step) note.evidence = {{about[0].subject, Axis::View, step, about[0].position}};
+            note.meaning = "The gauge had your view on " + about[0].subject + " wrong for this story.";
+            note.read = true;
+        }
+    }
+    Notes::Id made = 0;
+    j.run(note.text, old ? std::vector<Notes::Id>{*old} : std::vector<Notes::Id>{}, [&] {
+        if (old) n.put(*old, std::nullopt);
+        made = n.fresh_id();                 // a new one: an answer on its way to the old one is not for this
+        n.put(made, note);
+        return std::vector<Notes::Id>{made};
+    });
+    return n.get(made) ? made : 0;
+}
+
 bool edit_meaning(NoteJournal& j, Notes& n, Notes::Id id, const std::string& meaning) {
     auto note = n.get(id);
     if (!note || note->kind != Note::Kind::Comment) return false;
@@ -261,6 +311,7 @@ const std::vector<Verb>& verbs() {
         {"not interested", [](NoteJournal& j, Notes& n, const Scoop& s) { hide(j, n, s, 9); }},
         {"show again",     [](NoteJournal& j, Notes& n, const Scoop&) { show_again(j, n, hidden_subjects(n).front()); }},
         {"comment",        [](NoteJournal& j, Notes& n, const Scoop& s) { comment(j, n, s, "Good.", 9); }},
+        {"set the gauge",  [](NoteJournal& j, Notes& n, const Scoop& s) { correct(j, n, s, 1, std::nullopt, 9); }},
         {"edit meaning",   [](NoteJournal& j, Notes& n, const Scoop&) { edit_meaning(j, n, 1, "Something else."); }},
         {"set weight",     [](NoteJournal& j, Notes& n, const Scoop&) { set_weight(j, n, weights(n).front(), -4, 9); }},
         {"erase",          [](NoteJournal& j, Notes& n, const Scoop&) { erase(j, n, 1); }},

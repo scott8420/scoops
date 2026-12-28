@@ -17,7 +17,7 @@ using nlohmann::json;
 
 namespace {
 
-constexpr int kVersion = 2;
+constexpr int kVersion = 3;
 
 constexpr const char* kSchema = R"sql(
 CREATE TABLE batches (
@@ -79,6 +79,17 @@ CREATE TABLE evidence (
   position TEXT NOT NULL);
 CREATE INDEX evidence_note ON evidence(note);
 PRAGMA user_version = 2;
+)sql";
+
+// s005. A correction is a comment that also says where the gauge was set.
+constexpr const char* kSchema3 = R"sql(
+ALTER TABLE notes ADD COLUMN gauge INTEGER CHECK (gauge BETWEEN -2 AND 2);
+CREATE TABLE gauge (
+  scoop INTEGER PRIMARY KEY REFERENCES scoops(id) ON DELETE CASCADE,
+  score INTEGER CHECK (score BETWEEN -2 AND 2),
+  reason TEXT NOT NULL,
+  views TEXT NOT NULL);
+PRAGMA user_version = 3;
 )sql";
 
 constexpr const char* kKinds[] = {"comment", "up", "down", "hide", "set"};   // Note::Kind, in order
@@ -149,6 +160,17 @@ int version(sqlite3* db) {
     return static_cast<int>(st.number(0));
 }
 
+// The write-ahead file still holds the old pages: empty it, so erased words are
+// gone from the disk and not only from the table. If the fetch is reading just
+// now it is left for the next time.
+void empty_wal(sqlite3* db) {
+    sqlite3_wal_checkpoint_v2(db, nullptr, SQLITE_CHECKPOINT_TRUNCATE, nullptr, nullptr);
+}
+
+std::optional<std::int64_t> whole(const std::optional<int>& n) {
+    return n ? std::optional<std::int64_t>(*n) : std::nullopt;
+}
+
 // From a row of: id, rank, headline, sentences, disputes, subjects.
 Scoop read_scoop(sqlite3* db, const Statement& sc) {
     Scoop s;
@@ -198,6 +220,7 @@ Store::Result<std::unique_ptr<Store>> Store::open(const fs::path& file) {
             Transaction t(db);
             if (version(db) == 0) exec(db, kSchema);          // asked again inside: the other
             if (version(db) == 1) exec(db, kSchema2);         // connection may have just done it
+            if (version(db) == 2) exec(db, kSchema3);
             t.commit();
         }
         if (version(db) != kVersion) return std::unexpected("it was made by a newer Scoops");
@@ -275,7 +298,7 @@ Store::Result<std::optional<Scoop>> Store::scoop(std::int64_t id) const {
 Store::Result<std::map<Notes::Id, Note>> Store::notes() const {
     try {
         std::map<Notes::Id, Note> out;
-        Statement st(m_db, "SELECT id, kind, scoop, time, text, read, meaning, tone FROM notes");
+        Statement st(m_db, "SELECT id, kind, scoop, time, text, read, meaning, tone, gauge FROM notes");
         while (st.step()) {
             Note n;
             const auto kind = st.text(1);
@@ -286,6 +309,7 @@ Store::Result<std::map<Notes::Id, Note>> Store::notes() const {
             n.read    = st.number(5) != 0;
             n.meaning = st.text(6);
             n.tone    = st.text(7);
+            if (!st.null(8)) n.gauge = static_cast<int>(st.number(8));
             out.emplace(st.number(0), std::move(n));
         }
         Statement ev(m_db, "SELECT note, subject, axis, step, position FROM evidence ORDER BY id");
@@ -304,12 +328,12 @@ std::string Store::put_note(Notes::Id id, const std::optional<Note>& note) {
             Transaction t(m_db);
             Statement(m_db, "DELETE FROM notes WHERE id = ?").bind(1, id).step();    // its evidence goes too
             if (note) {
-                Statement st(m_db, "INSERT INTO notes (id, kind, scoop, time, text, read, meaning, tone) "
-                                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+                Statement st(m_db, "INSERT INTO notes (id, kind, scoop, time, text, read, meaning, tone, gauge) "
+                                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
                 st.bind(1, id).bind(2, std::string(kKinds[static_cast<int>(note->kind)]))
                   .bind(3, note->scoop ? std::optional(note->scoop) : std::nullopt).bind(4, note->time)
                   .bind(5, note->text).bind(6, std::int64_t{note->read}).bind(7, note->meaning)
-                  .bind(8, note->tone).step();
+                  .bind(8, note->tone).bind(9, whole(note->gauge)).step();
                 Statement ev(m_db, "INSERT INTO evidence (note, subject, axis, step, position) VALUES (?, ?, ?, ?, ?)");
                 for (const auto& e : note->evidence) {
                     ev.reset();
@@ -319,10 +343,40 @@ std::string Store::put_note(Notes::Id id, const std::optional<Note>& note) {
             }
             t.commit();
         }
-        // The write-ahead file still holds the old pages: empty it, so erased
-        // words are gone from the disk and not only from the table. If the
-        // fetch is reading just now it is left for the next time.
-        sqlite3_wal_checkpoint_v2(m_db, nullptr, SQLITE_CHECKPOINT_TRUNCATE, nullptr, nullptr);
+        empty_wal(m_db);
+        return "";
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+}
+
+Store::Result<std::map<std::int64_t, Read>> Store::reads(const std::string& mark) const {
+    try {
+        std::map<std::int64_t, Read> out;
+        Statement st(m_db, "SELECT scoop, score, reason FROM gauge WHERE views = ?");
+        st.bind(1, mark);
+        while (st.step())
+            out[st.number(0)] = {st.number(0),
+                                 st.null(1) ? std::nullopt : std::optional(static_cast<int>(st.number(1))), st.text(2)};
+        return out;
+    } catch (const std::exception& e) {
+        return std::unexpected(e.what());
+    }
+}
+
+std::string Store::put_reads(const std::vector<Read>& reads, const std::string& mark) {
+    try {
+        {
+            Transaction t(m_db);
+            exec(m_db, "DELETE FROM gauge");
+            Statement st(m_db, "INSERT INTO gauge (scoop, score, reason, views) VALUES (?, ?, ?, ?)");
+            for (const auto& r : reads) {
+                st.reset();
+                st.bind(1, r.scoop).bind(2, whole(r.score)).bind(3, r.reason).bind(4, mark).step();
+            }
+            t.commit();
+        }
+        empty_wal(m_db);
         return "";
     } catch (const std::exception& e) {
         return e.what();

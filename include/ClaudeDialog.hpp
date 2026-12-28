@@ -35,7 +35,7 @@ private:
     Gtk::PasswordEntry m_key;
     Gtk::Button        m_save{"Save"}, m_remove{"Remove"};
     Gtk::Label         m_key_state;
-    Gtk::DropDown      m_model, m_reader;
+    Gtk::DropDown      m_model, m_reader, m_gauge;
     Gtk::Switch        m_auto;
     Gtk::Label         m_cost;
     bool               m_painting = false;   // show() is setting the controls: not a choice

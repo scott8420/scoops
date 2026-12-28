@@ -16,7 +16,7 @@
 namespace scoops {
 
 void Shell::on_nav(const std::string& id) {
-    if (id == "interests") show_interests();     // in order of what Scott likes by now
+    if (id == "interests") show_cards();         // in order of what Scott likes by now
     if (m_stack.get_child_by_name(id)) m_stack.set_visible_child(id);   // sync_nav follows
 }
 
@@ -42,12 +42,18 @@ void Shell::on_claude() {
 
 void Shell::on_settings(const model::Settings& s) {
     m_settings = s;
-    if (m_learning) m_learning->set_reader_model(s.reader_model);
+    if (m_learning) m_learning->set_models(s.reader_model, s.gauge_model);
     const auto file = std::filesystem::path(Glib::get_user_config_dir()) / "scoops" / "settings.json";
     if (const auto why = model::save_settings(file, s); !why.empty()) {
         if (auto lg = log::get(log::Area::App)) lg->error("settings: {}", why);
         notice("Your choice was not saved: " + why + ".");
     }
+}
+
+void Shell::on_opposing() {
+    m_opposing = !m_opposing;
+    for (auto* p : {m_importance, m_interests}) p->set_opposing(m_opposing);
+    show_cards();
 }
 
 void Shell::on_undo() {
@@ -60,10 +66,11 @@ void Shell::on_redo() {
 
 // The cards stay where they are, so nothing jumps from under the pointer; My
 // interests is put in its new order the next time it is opened. A subject
-// hidden or shown again goes or comes at once.
+// hidden or shown again goes or comes at once, and so does a story whose gauge
+// moves while only the opposing ones show.
 void Shell::on_learned() {
     for (auto* p : {m_importance, m_interests}) p->refresh_choices();
-    if (model::hidden_subjects(m_learning->notes()) != m_hidden) show_interests();
+    if (model::hidden_subjects(m_learning->notes()) != m_hidden || passing_ids() != m_passing) show_cards();
     m_learned->refresh();
 }
 

@@ -23,6 +23,8 @@ weights: what the comment tells you, as steps on subjects. There are two kinds, 
 Step 1 is mild and 2 is strong. For interest, leave "position" empty.
 Use at most three weights. Use none when the comment is unclear, is only a question, or says nothing about interests or views. An empty list is a good answer.
 
+If the comment is "Gauge set to ...", the reader is saying how the story's events fit their views: "Agrees" means events go the way they want, "Opposes" means events go against it, "Strongly" makes the step 2 instead of 1. Give one view, on the main thing the story reports, and no interest. If the story has no such thing to be for or against, use none.
+
 Subject names: use a known name from the lists when one fits, spelled the same way. Otherwise give a short, common name for exactly what the comment is about, no broader. Word a position the plainest way, saying what should happen or what is good, never what should not, so that the same view gets the same statement each time; a reader who is against it gets a minus.
 
 wording: only when the reader objects to how the story is worded (loaded, slanted, hyped, unclear). Copy the objectionable words from the story exactly, as few as possible. Otherwise leave it empty. Objecting to what happened is not objecting to wording.

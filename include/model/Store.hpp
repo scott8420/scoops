@@ -45,8 +45,15 @@ public:
     Result<std::map<Notes::Id, Note>> notes() const;
     std::string put_note(Notes::Id id, const std::optional<Note>& note);
 
+    // What the gauge request said, as long as it was read against these views
+    // (Pass2.hpp, views_mark). Putting replaces every read there was, so none is
+    // left over from views Scott has changed or erased. Empty = done, or why not.
+    Result<std::map<std::int64_t, Read>> reads(const std::string& mark) const;
+    std::string put_reads(const std::vector<Read>& reads, const std::string& mark);
+
     // What a fetch used, whether or not it brought anything back: a failed
-    // request can still be billed. `purpose` is which request it was ("news", "comment").
+    // request can still be billed. `purpose` is which request it was ("news",
+    // "comment", "gauge").
     Result<std::int64_t> add_usage(std::int64_t time, const std::string& purpose, const std::string& model,
                                    const Usage& usage);
     // last: the last fetch of news. month and all: every request.

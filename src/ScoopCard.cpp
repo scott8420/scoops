@@ -42,7 +42,10 @@ std::string weight_words(const std::string& subject, model::Axis axis, const std
 }
 
 ScoopCard::ScoopCard(const model::Scoop& scoop, Learning& learning, std::int64_t now)
-    : Gtk::Box(Gtk::Orientation::VERTICAL, 8), m_scoop(scoop), m_learning(learning) {
+    : Gtk::Box(Gtk::Orientation::VERTICAL, 8), m_scoop(scoop), m_learning(learning),
+      m_gauge({[this](int stop) { m_learning.correct(m_scoop, stop); },
+               [this] { m_learning.take_back_correction(m_scoop.id); },
+               [this] { m_learning.read_gauge_again(); }}) {
     set_name("card." + std::to_string(scoop.id));
     add_css_class("card");
     add_css_class("scoop");
@@ -72,7 +75,7 @@ ScoopCard::ScoopCard(const model::Scoop& scoop, Learning& learning, std::int64_t
     append(m_source_line);
     refresh_times(now);
 
-    append(*Gtk::make_managed<Gauge>());
+    append(m_gauge);
     add_choices();
 }
 
@@ -125,7 +128,21 @@ void ScoopCard::on_send() {
     m_write.set_visible(false);
 }
 
+void ScoopCard::refresh_gauge() {
+    const auto g = m_learning.gauge(m_scoop.id);
+    Gauge::Reading r{g.score, "", g.reason, g.by_scott, false};
+    if (g.score)        r.words = model::stop_name(*g.score);
+    else if (g.reading) r.words = "Reading\u2026";
+    else                r.words = "No read yet";
+    if (!g.trouble.empty()) {
+        r.why = g.trouble + " Click the gauge for another try.";
+        r.again = true;
+    }
+    m_gauge.show_reading(r);
+}
+
 void ScoopCard::refresh_choices() {
+    refresh_gauge();
     const auto& notes = m_learning.notes();
     const int thumb = model::notes::thumb_of(notes, m_scoop.id);
     paint_thumb(m_up, "scoops-thumb-up-symbolic", "More like this", thumb > 0);
