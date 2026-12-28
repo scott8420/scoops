@@ -3,6 +3,7 @@
 
 #include <glibmm/main.h>
 
+#include <algorithm>
 #include <ctime>
 
 namespace scoops {
@@ -42,15 +43,29 @@ NewsPage::NewsPage(const std::string& id, const std::string& title, const std::s
     Glib::signal_timeout().connect_seconds(sigc::mem_fun(*this, &NewsPage::tick), 60);
 }
 
-void NewsPage::show_scoops(const std::vector<model::Scoop>& scoops) {
-    for (auto* c : m_cards) m_list.remove(*c);            // managed: removed is deleted
+void NewsPage::show_scoops(const std::vector<model::Scoop>& scoops, Learning& learning) {
+    auto old = std::move(m_cards);
     m_cards.clear();
     const auto now = static_cast<std::int64_t>(std::time(nullptr));
     for (const auto& s : scoops) {
-        auto* card = Gtk::make_managed<ScoopCard>(s, now);
-        m_list.append(*card);
+        const auto had = std::find_if(old.begin(), old.end(), [&](auto* c) { return c->scoop_id() == s.id; });
+        ScoopCard* card = nullptr;
+        if (had != old.end()) {
+            card = *had;
+            old.erase(had);
+        } else {
+            card = Gtk::make_managed<ScoopCard>(s, learning, now);
+            m_list.append(*card);
+        }
+        if (m_cards.empty()) m_list.reorder_child_at_start(*card);
+        else                 m_list.reorder_child_after(*card, *m_cards.back());
         m_cards.push_back(card);
     }
+    for (auto* c : old) m_list.remove(*c);                // managed: removed is deleted
+}
+
+void NewsPage::refresh_choices() {
+    for (auto* c : m_cards) c->refresh_choices();
 }
 
 void NewsPage::set_status(const std::string& plain_sentence) {

@@ -2,6 +2,7 @@
 #include "AboutWindow.hpp"      // complete types for the unique_ptrs in ~Shell()
 #include "ClaudeDialog.hpp"
 #include "Log.hpp"
+#include "NewsPage.hpp"
 #include "Registry.hpp"
 #include "ShortcutsDialog.hpp"
 

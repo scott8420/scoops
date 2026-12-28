@@ -11,7 +11,7 @@
 #include <gtkmm/window.h>
 
 // ClaudeDialog -- "Claude and cost" in the menu: the API key, which model
-// writes the news, fetching by itself, and what it has all cost so far.
+// writes the news, which reads the comments, fetching by itself, and what it has all cost so far.
 // Built once, hidden on close.
 namespace scoops {
 
@@ -35,7 +35,7 @@ private:
     Gtk::PasswordEntry m_key;
     Gtk::Button        m_save{"Save"}, m_remove{"Remove"};
     Gtk::Label         m_key_state;
-    Gtk::DropDown      m_model;
+    Gtk::DropDown      m_model, m_reader;
     Gtk::Switch        m_auto;
     Gtk::Label         m_cost;
     bool               m_painting = false;   // show() is setting the controls: not a choice

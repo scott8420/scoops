@@ -3,10 +3,11 @@
 //
 // The core rule lives here (RULES 1): this request knows nothing about Scott.
 // It includes no header that does, and Pass1Input has nowhere to put a comment,
-// weight, view or thumb. Everything it can say is the model, the date, and the
-// fixed text in Pass1.cpp.
+// weight, view or thumb. Everything it can say is the model, the date, wording
+// to avoid (words of an earlier scoop: Tone.hpp), and the fixed text in Pass1.cpp.
 #include "model/Scoop.hpp"
 #include "model/Sources.hpp"
+#include "model/Tone.hpp"
 
 #include <expected>
 #include <string>
@@ -17,6 +18,7 @@ namespace scoops::model {
 struct Pass1Input {
     std::string model;
     std::string today;       // "2026-12-28"
+    std::vector<AvoidWording> avoid;
 };
 
 inline constexpr int kSearchesPerRequest = 10;   // each costs a cent, plus reading what it finds

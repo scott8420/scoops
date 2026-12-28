@@ -2,7 +2,9 @@
 //
 //   ./build/scoops_selftest
 
+#include "model/Distill.hpp"
 #include "model/Look.hpp"
+#include "model/Notes.hpp"
 #include "model/Pass1.hpp"
 #include "model/Reply.hpp"
 #include "model/Settings.hpp"
@@ -28,6 +30,7 @@
 #include <iterator>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace model = scoops::model;
@@ -469,26 +472,29 @@ int main() {
         std::cout << "\n-- writing the news --\n";
         using nlohmann::json;
         const std::int64_t now = 1'800'000'000;
-        const auto body = model::pass1_body({"claude-opus-5-6", "2026-12-28"});
+        const auto body = model::pass1_body({"claude-opus-5-6", "2026-12-28", {}});
         const auto j = json::parse(body);
         check("pass 1: the same input gives the same request, byte for byte",
-              body == model::pass1_body({"claude-opus-5-6", "2026-12-28"}));
+              body == model::pass1_body({"claude-opus-5-6", "2026-12-28", {}}));
         std::string keys;
         for (const auto& [k, v] : j.items()) keys += k + " ";
         check("pass 1: only the fields it should have",
               keys == "fallbacks max_tokens messages model output_config stream system tools ", keys);
-        // The core rule, by structure: Pass1Input is a model and a date. A field
-        // added to it stops this line compiling, so nobody adds one by accident.
-        const auto& [only_model, only_today] = model::Pass1Input{"m", "d"};
+        // The core rule, by structure: Pass1Input is a model, a date, and wording
+        // that can only be a scoop's own. A field added to it stops this line
+        // compiling, so nobody adds one by accident.
+        const model::Pass1Input given{"m", "d", {}};
+        const auto& [only_model, only_today, only_wording] = given;
+        static_assert(std::is_same_v<decltype(given.avoid), std::vector<model::AvoidWording>>);
         check("pass 1: the request says only the date about today",
-              only_model == "m" && only_today == "d" &&
+              only_model == "m" && only_today == "d" && only_wording.empty() &&
               j["messages"].size() == 1 &&
               j["messages"][0]["content"] == "Today is 2026-12-28. Write today's digest.");
         check("pass 1: searches are capped and direct",
               j["tools"][0]["max_uses"] == model::kSearchesPerRequest &&
               j["tools"][0]["allowed_callers"] == json::array({"direct"}));
         check("pass 1: Haiku is not asked to fall back",
-              !json::parse(model::pass1_body({"claude-haiku-5-5", "2026-12-28"})).contains("fallbacks"));
+              !json::parse(model::pass1_body({"claude-haiku-5-5", "2026-12-28", {}})).contains("fallbacks"));
         // Every object in the schema must close itself and require all it names.
         bool closed = true;
         const auto walk = [&](const auto& self, const json& n) -> void {
@@ -615,6 +621,270 @@ int main() {
               !model::stop_words("").empty());
     }
 
+    // -- What Scott likes --------------------------------------------------------
+    {
+        std::cout << "\n-- notes --\n";
+        namespace fs = std::filesystem;
+        namespace nt = model::notes;
+        using model::Axis;
+        using model::Note;
+        using model::Notes;
+        using nlohmann::json;
+        const auto stories = model::sample_batch(1'800'000'000).scoops;
+
+        // A scoop, and one of each kind of record already there.
+        struct Fix {
+            Notes n;
+            model::NoteJournal j{n};
+            model::Scoop s;
+            Fix() {
+                s.id = 7;
+                s.rank = 1;
+                s.headline = "Card fees hammered by the new cap";
+                s.sentences = {"Fees fall to 1 percent.", "Banks object."};
+                s.broad = {"business"};
+                s.finer = {"card fees", "banks"};
+                n.set_door([this] { return j.open(); });
+                const Notes::Arriving g(n);
+                n.put(n.fresh_id(), Note{Note::Kind::Comment, 7, 1, "Good, and overdue. Hammered is loaded.", true,
+                                         "Supports the cap.", "hammered",
+                                         {{"card fees", Axis::View, 2, "Card fees should be capped"},
+                                          {"card fees", Axis::Interest, 1, ""}}});
+                n.put(n.fresh_id(), Note{Note::Kind::Hide, 8, 2, "golf", true, "", "", {}});
+            }
+        };
+        const auto value = [](const Notes& n, const std::string& subject, Axis axis) {
+            for (const auto& w : model::weights(n))
+                if (w.axis == axis && model::same_subject(w.subject, subject)) return w.value;
+            return 0;
+        };
+
+        for (const auto& v : nt::verbs()) {
+            Fix f;
+            const auto before = f.n.all();
+            v.run(f.j, f.n, f.s);
+            const auto after = f.n.all();
+            const auto steps = f.j.size();
+            f.j.undo();
+            const bool back = f.n.all() == before;
+            f.j.redo();
+            check("A7: " + v.name + " is one step, undone and redone exactly",
+                  steps == 1 && before != after && back && f.n.all() == after && f.n.strays() == 0);
+        }
+        {
+            Fix f;
+            const auto only_interest = [&] {
+                for (const auto& [id, n] : f.n.all())
+                    if (id != 1) for (const auto& e : n.evidence) if (e.axis == Axis::View) return false;
+                return value(f.n, "card fees", Axis::View) == 2;
+            };
+            nt::thumb(f.j, f.n, f.s, true, 9);
+            check("thumb: moves each finer subject by one, and not the broad one",
+                  value(f.n, "card fees", Axis::Interest) == 2 && value(f.n, "Banks", Axis::Interest) == 1 &&
+                  value(f.n, "business", Axis::Interest) == 0 && nt::thumb_of(f.n, 7) == 1);
+            check("A8: a thumb moves interest only", only_interest());
+            nt::thumb(f.j, f.n, f.s, false, 9);
+            check("thumb: the other one takes its place",
+                  value(f.n, "card fees", Axis::Interest) == 0 && nt::thumb_of(f.n, 7) == -1 && f.n.all().size() == 3);
+            nt::thumb(f.j, f.n, f.s, false, 9);
+            check("thumb: a lit one pressed again is taken back", nt::thumb_of(f.n, 7) == 0 && f.n.all().size() == 2);
+            const auto w = model::weights(f.n).size();
+            nt::hide(f.j, f.n, f.s, 9);
+            check("A8: Not interested moves no weight at all",
+                  model::weights(f.n).size() == w && model::hidden_subjects(f.n).size() == 2 && only_interest());
+            check("hide: the same subject twice is not a step", !nt::hide(f.j, f.n, f.s, 9));
+            auto plain = f.s;
+            plain.finer.clear();
+            check("thumb: a story with no finer subject uses the broad ones",
+                  model::thumb_subjects(plain) == plain.broad && model::main_subject(plain) == "business");
+        }
+        {
+            Fix f;
+            nt::thumb(f.j, f.n, f.s, true, 9);
+            nt::erase(f.j, f.n, 1);
+            check("A9: erasing a comment takes back exactly what it added",
+                  value(f.n, "card fees", Axis::View) == 0 && value(f.n, "card fees", Axis::Interest) == 1);
+        }
+        {
+            Fix f;
+            const auto interest = [&] {
+                for (const auto& w : model::weights(f.n)) if (w.axis == Axis::Interest && w.subject == "card fees") return w;
+                return model::Weight{};
+            };
+            for (int i = 0; i < 9; ++i) {
+                auto s = f.s;
+                s.id = 100 + i;
+                nt::thumb(f.j, f.n, s, true, 9);
+            }
+            check("weight: held at five", value(f.n, "card fees", Axis::Interest) == 5);
+            nt::set_weight(f.j, f.n, interest(), -3, 9);
+            check("weight: set by hand is what it then is", value(f.n, "card fees", Axis::Interest) == -3);
+            const auto records = f.n.all().size();
+            nt::set_weight(f.j, f.n, interest(), 2, 9);
+            check("weight: set again replaces, and does not pile up",
+                  value(f.n, "card fees", Axis::Interest) == 2 && f.n.all().size() == records);
+        }
+        {   // The answer comes after the comment, sometimes after an undo.
+            Fix f;
+            const auto id = nt::comment(f.j, f.n, f.s, "More of this.", 9);
+            check("comment: saved before it is read", id && !f.n.get(id)->read && f.n.get(id)->text == "More of this.");
+            nt::arrived(f.j, f.n, id, "Wants more.", "", {{"banks", Axis::Interest, 1, ""}});
+            check("comment: the answer is no step of its own",
+                  f.j.size() == 1 && f.n.strays() == 0 && value(f.n, "banks", Axis::Interest) == 1);
+            f.j.undo();
+            check("comment: undone with all it added", !f.n.get(id) && value(f.n, "banks", Axis::Interest) == 0);
+            f.j.redo();
+            check("comment: redone already read", f.n.get(id)->read && value(f.n, "banks", Axis::Interest) == 1);
+            const auto two = nt::comment(f.j, f.n, f.s, "And this.", 9);
+            f.j.undo();
+            nt::arrived(f.j, f.n, two, "Wants more.", "", {});
+            check("comment: an answer never brings back an undone comment", !f.n.get(two));
+            f.j.redo();
+            check("comment: ...but is there if it is redone", f.n.get(two) && f.n.get(two)->read);
+        }
+
+        // Order.
+        namespace od = model::order;
+        const auto ranks = [](const std::vector<model::Scoop>& v) {
+            std::string out;
+            for (const auto& s : v) out += std::to_string(s.rank) + " ";
+            return out;
+        };
+        const auto liked = stories.at(13).finer.empty() ? stories.at(13).broad.front() : stories.at(13).finer.front();
+        const auto mine = od::interests(stories, {{liked, 4}}, {});
+        check("My interests: the top three, then what weighs most",
+              mine.size() == 10 && mine[0].rank == 1 && mine[1].rank == 2 && mine[2].rank == 3 && mine[3].rank == 14,
+              ranks(mine));
+        check("A3: the words of a scoop are the same whichever page picks it", mine[3] == stories[13]);
+        check("My interests: with nothing learned it is Importance",
+              od::interests(stories, {}, {}) == od::importance(stories));
+        const auto top = model::main_subject(stories[0]);
+        const auto without = od::interests(stories, {{top, 5}}, {top});
+        check("My interests: a hidden subject goes, even from the top three",
+              without.size() == 10 && without[0].rank != 1, ranks(without));
+        check("A5: Importance does not take weights at all",
+              std::is_same_v<decltype(&od::importance), std::vector<model::Scoop> (*)(std::vector<model::Scoop>)>);
+
+        // Tone: only words of the scoop.
+        Fix f;
+        using model::AvoidWording;
+        check("tone: only wording that is in the story, letter for letter",
+              AvoidWording::from("hammered", f.s) && !AvoidWording::from("Hammered", f.s) &&
+              !AvoidWording::from("I support the cap", f.s));
+        check("tone: whole words, and nothing that could leave its quotes",
+              !AvoidWording::from("hammer", f.s) && !AvoidWording::from("a\"b", f.s) && !AvoidWording::from("", f.s));
+        check("tone: the fixed sentence",
+              AvoidWording::from("hammered", f.s)->sentence() == "Avoid wording like \"hammered\".");
+
+        // Reading a comment.
+        Note note;
+        note.text = "Overdue. Hammered is loaded.";
+        const auto in = model::distill_input("claude-haiku-5-5", note, f.s, f.n);
+        const auto j = json::parse(model::distill_body(in));
+        const auto ask = json::parse(j["messages"][0]["content"].get<std::string>());
+        check("distiller: one comment, its story and the known subjects, and no tools",
+              !j.contains("tools") && ask["comment"] == note.text && ask["story"]["headline"] == f.s.headline &&
+              ask["known_subjects"] == json::array({"card fees"}) &&
+              ask["known_positions"][0]["position"] == "Card fees should be capped" && ask.size() == 5);
+        const auto weigh = [](const char* subject, const char* kind, int step, const char* position) {
+            return json{{"subject", subject}, {"kind", kind}, {"step", step}, {"position", position}};
+        };
+        const auto answer = [&](std::vector<json> w, const char* wording) {
+            return model::read_distilled(json{{"meaning", " Supports it. "}, {"weights", w}, {"wording", wording}}.dump(), in);
+        };
+        const auto good = answer({weigh("Card Fees", "view", 2, "Card fees should be capped"),
+                                  weigh("banks", "interest", -1, "stray")}, "hammered");
+        check("distiller: a sound answer, with the spelling already known",
+              good && good->meaning == "Supports it." && good->refused == 0 && good->tone == "hammered" &&
+              good->evidence == std::vector<model::Evidence>{{"card fees", Axis::View, 2, "Card fees should be capped"},
+                                                             {"banks", Axis::Interest, -1, ""}});
+        const auto odd = answer({weigh("a", "view", 1, ""), weigh("b", "interest", 5, ""), weigh("", "interest", 1, ""),
+                                 weigh("c", "mood", 1, ""), weigh("d", "interest", 0, "")}, "my own opinion");
+        check("distiller: whatever breaks a rule is left out",
+              odd && odd->evidence.empty() && odd->tone.empty() && odd->refused == 6);
+        check("distiller: nothing learned is a good answer", answer({}, "") && answer({}, "")->evidence.empty());
+        check("distiller: an answer in no form is an error in words",
+              !model::read_distilled("hello", in) && !model::read_distilled("{}", in));
+
+        // The file.
+        std::string tmpl = (fs::temp_directory_path() / "scoops-selftest-XXXXXX").string();
+        if (!::mkdtemp(tmpl.data())) return 1;
+        const fs::path dir = tmpl, file = dir / "scoops.db";
+        const auto raw = [&](const std::string& sql) {
+            sqlite3* db = nullptr;
+            sqlite3_open(file.c_str(), &db);
+            const bool ok = sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
+            sqlite3_close(db);
+            return ok;
+        };
+        const auto on_disk = [&](const std::string& words) {
+            for (const auto& e : fs::directory_iterator(dir)) {
+                std::ifstream f2(e.path(), std::ios::binary);
+                const std::string all((std::istreambuf_iterator<char>(f2)), {});
+                if (all.find(words) != std::string::npos) return true;
+            }
+            return false;
+        };
+        const auto sample = model::sample_batch(1'800'000'000);
+        { auto st = model::Store::open(file); (*st)->add_batch(sample); }
+        check("store: made into a file of the last version",
+              raw("DROP TABLE evidence; DROP TABLE notes; PRAGMA user_version = 1"));
+        {
+            auto st = model::Store::open(file);
+            const auto last = st ? (*st)->last_batch() : std::unexpected(st.error());
+            check("store: an older file is brought up to date and keeps its news",
+                  last && *last && (**last).scoops.size() == 15 && (*st)->notes() && (*st)->notes()->empty());
+            if (!last || !*last) return 1;
+            auto& store = **st;
+            const auto s = (**last).scoops.front();
+            check("store: one scoop by its number",
+                  store.scoop(s.id) && *store.scoop(s.id) == s && store.scoop(99999) && !*store.scoop(99999));
+
+            Notes n(&store);
+            model::NoteJournal jr(n);
+            n.set_door([&] { return jr.open(); });
+            const model::Pass1Input bare{"claude-haiku-5-5", "2026-12-28", {}};
+            const auto quiet = model::pass1_body(bare);
+            const auto now_body = [&] {
+                return model::pass1_body({"claude-haiku-5-5", "2026-12-28", model::tone_notes(n, store)});
+            };
+            // Marker words in every place Scott's side has.
+            const auto id = nt::comment(jr, n, s, "XQZcomment about this", 9);
+            nt::arrived(jr, n, id, "XQZmeaning", "XQZtone",
+                        {{"XQZsubject", Axis::View, 2, "XQZposition"}, {"XQZlike", Axis::Interest, 1, ""}});
+            nt::thumb(jr, n, s, true, 9);
+            nt::hide(jr, n, s, 9);
+            nt::set_weight(jr, n, model::weights(n).front(), 5, 9);
+            check("A1: weights, thumbs and views stored change nothing in the news request", now_body() == quiet);
+            check("A2: no word from Scott's side is in the news request", now_body().find("XQZ") == std::string::npos);
+            const auto word = s.headline.substr(0, s.headline.find(' '));
+            const auto two = nt::comment(jr, n, s, "XQZ " + word + " is loaded", 9);
+            nt::arrived(jr, n, two, "XQZmeaning", word, {});
+            const auto with = json::parse(now_body());
+            auto same = with;
+            same["messages"] = json::parse(quiet)["messages"];
+            check("A2: wording to avoid goes in as the fixed sentence and nothing else",
+                  same == json::parse(quiet) && with["messages"][0]["content"] ==
+                      "Today is 2026-12-28. Write today's digest.\nAvoid wording like \"" + word + "\".");
+
+            Notes again(&store);
+            check("store: every note comes back as it was", again.load().empty() && again.all() == n.all());
+            check("RULES 16: a comment is in the file while it is kept", on_disk("XQZcomment"));
+            nt::erase(jr, n, id);
+            check("store: an erased comment is gone from the disk, and its evidence",
+                  !on_disk("XQZcomment") && !on_disk("XQZposition") && !store.notes()->contains(id));
+            jr.undo();
+            check("store: undone, it is all back", store.notes() && *store.notes() == n.all() && n.get(id));
+
+            raw("DROP TABLE evidence; DROP TABLE notes");
+            const auto held = n.all();
+            nt::erase(jr, n, two);
+            check("store: a write that fails changes nothing and says so",
+                  n.all() == held && !n.take_trouble().empty() && n.take_trouble().empty());
+        }
+        fs::remove_all(dir);
+    }
+
     // -- Settings ---------------------------------------------------------------
     {
         std::cout << "\n-- settings --\n";
@@ -624,14 +894,14 @@ int main() {
         const fs::path dir = tmpl, file = dir / "new" / "settings.json";
         check("settings: none yet gives the defaults, and no fetching by itself",
               model::load_settings(file) == model::Settings{} && !model::Settings{}.auto_fetch);
-        const model::Settings mine{"claude-haiku-5-5", true};
+        const model::Settings mine{"claude-opus-5-6", "claude-sonnet-5-6", true};
         check("settings: come back as saved", model::save_settings(file, mine).empty() && model::load_settings(file) == mine);
         std::ofstream(file) << R"({"news_model":"gpt","auto_fetch":"yes"})";
         check("settings: nonsense gives the defaults", model::load_settings(file) == model::Settings{});
         fs::remove_all(dir);
 
         const std::int64_t now = 1'800'000'000, h = 3600;
-        const model::Settings on{"claude-opus-5-6", true};
+        const model::Settings on{"claude-opus-5-6", "claude-haiku-5-5", true};
         check("due: only when turned on, after a first batch, and four hours on",
               model::fetch_due(on, now, now - 4 * h, 0) && !model::fetch_due(on, now, now - 3 * h, 0) &&
               !model::fetch_due(on, now, 0, 0) && !model::fetch_due({}, now, now - 9 * h, 0));

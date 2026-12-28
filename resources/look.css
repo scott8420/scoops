@@ -119,6 +119,13 @@ window.look .gauge-title { font-size: 0.86em; font-weight: 700; color: rgba(255,
 window.look .gauge-read, window.look .gauge-end { font-size: 0.82em; color: rgba(255,255,255,0.70); }
 window.look .gauge-track { min-height: 6px; border-radius: 9999px; background-color: rgba(200,200,205,0.35); }
 
+/* What Scott thinks of a story. A pressed one also changes its words. */
+window.look .choices { margin-top: 2px; }
+window.look button.ghost.lit { background: rgba(255,255,255,0.88); color: #1b1530; border-color: #ffffff; }
+window.look button.ghost.lit:hover { background: #ffffff; }
+window.look .comment { background-color: rgba(0,0,0,0.18); border-radius: 10px; padding: 8px 12px; }
+window.look .weight { font-size: 1.05em; font-weight: 800; color: #ffffff; }
+
 /* Boxes to type or pick in, in the dialogs. */
 window.look passwordentry, window.look dropdown > button {
   background: rgba(0,0,0,0.28); color: #ffffff; border: 1px solid rgba(255,255,255,0.18);

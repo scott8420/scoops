@@ -215,6 +215,19 @@ public:
     std::string redo_label() const { return can_redo() ? m_steps[m_at].label : std::string{}; }
     std::size_t size()       const { return m_steps.size(); }
 
+    // Something other than the user finished a record (an answer arrived for
+    // it): change it in every picture kept, so undo and redo carry the finished
+    // one. Not a step.
+    template <class Fill>
+    void rewrite(const Id& id, Fill&& fill) {
+        for (auto& st : m_steps)
+            for (auto& e : st.entries) {
+                if (!(e.id == id)) continue;
+                if (e.before) fill(*e.before);
+                if (e.after)  fill(*e.after);
+            }
+    }
+
     // A different document / folder: no step carries over.
     void clear() { m_steps.clear(); m_at = 0; notify(); }
 

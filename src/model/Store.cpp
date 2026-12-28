@@ -17,7 +17,7 @@ using nlohmann::json;
 
 namespace {
 
-constexpr int kVersion = 1;
+constexpr int kVersion = 2;
 
 constexpr const char* kSchema = R"sql(
 CREATE TABLE batches (
@@ -58,6 +58,30 @@ CREATE TRIGGER scoop_text_is_final
   BEGIN SELECT RAISE(ABORT, 'scoop text cannot be changed'); END;
 PRAGMA user_version = 1;
 )sql";
+
+// s004. scoop is empty for a weight set by hand.
+constexpr const char* kSchema2 = R"sql(
+CREATE TABLE notes (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('comment', 'up', 'down', 'hide', 'set')),
+  scoop INTEGER REFERENCES scoops(id),
+  time INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  read INTEGER NOT NULL,
+  meaning TEXT NOT NULL,
+  tone TEXT NOT NULL);
+CREATE TABLE evidence (
+  id INTEGER PRIMARY KEY,
+  note INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  subject TEXT NOT NULL,
+  axis TEXT NOT NULL CHECK (axis IN ('interest', 'view')),
+  step INTEGER NOT NULL,
+  position TEXT NOT NULL);
+CREATE INDEX evidence_note ON evidence(note);
+PRAGMA user_version = 2;
+)sql";
+
+constexpr const char* kKinds[] = {"comment", "up", "down", "hide", "set"};   // Note::Kind, in order
 
 // Inside this file errors are thrown; the public functions turn them into a
 // plain reason, so nothing escapes to the window.
@@ -125,6 +149,26 @@ int version(sqlite3* db) {
     return static_cast<int>(st.number(0));
 }
 
+// From a row of: id, rank, headline, sentences, disputes, subjects.
+Scoop read_scoop(sqlite3* db, const Statement& sc) {
+    Scoop s;
+    s.id        = sc.number(0);
+    s.rank      = static_cast<int>(sc.number(1));
+    s.headline  = sc.text(2);
+    s.sentences = json::parse(sc.text(3)).get<std::vector<std::string>>();
+    for (const auto& d : json::parse(sc.text(4)))
+        s.disputes.push_back({d.at("sentence").get<int>(), d.at("who_says").get<std::string>()});
+    const auto subjects = json::parse(sc.text(5));
+    subjects.at("broad").get_to(s.broad);
+    subjects.at("finer").get_to(s.finer);
+    Statement so(db, "SELECT title, url, time, day_only FROM sources WHERE scoop = ? ORDER BY id");
+    so.bind(1, s.id);
+    while (so.step())
+        s.sources.push_back({so.text(0), so.text(1),
+                             so.null(2) ? std::nullopt : std::optional(so.number(2)), so.number(3) != 0});
+    return s;
+}
+
 // SQLite would make the file with everyone's read bit on; make it first. Its
 // -wal and -shm files copy the mode of this one.
 void make_private(const fs::path& file) {
@@ -150,9 +194,10 @@ Store::Result<std::unique_ptr<Store>> Store::open(const fs::path& file) {
         if (rc != SQLITE_OK) return std::unexpected(db ? sqlite3_errmsg(db) : "out of memory");
         sqlite3_busy_timeout(db, 3000);
         exec(db, "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;");
-        if (version(db) == 0) {
+        if (version(db) < kVersion) {
             Transaction t(db);
-            if (version(db) == 0) exec(db, kSchema);          // another window may have just done it
+            if (version(db) == 0) exec(db, kSchema);          // asked again inside: the other
+            if (version(db) == 1) exec(db, kSchema2);         // connection may have just done it
             t.commit();
         }
         if (version(db) != kVersion) return std::unexpected("it was made by a newer Scoops");
@@ -209,29 +254,78 @@ Store::Result<std::optional<Batch>> Store::last_batch() const {
 
         Statement sc(m_db, "SELECT id, rank, headline, sentences, disputes, subjects "
                            "FROM scoops WHERE batch = ? ORDER BY rank");
-        Statement so(m_db, "SELECT title, url, time, day_only FROM sources WHERE scoop = ? ORDER BY id");
         sc.bind(1, out.id);
-        while (sc.step()) {
-            Scoop s;
-            s.id        = sc.number(0);
-            s.rank      = static_cast<int>(sc.number(1));
-            s.headline  = sc.text(2);
-            s.sentences = json::parse(sc.text(3)).get<std::vector<std::string>>();
-            for (const auto& d : json::parse(sc.text(4)))
-                s.disputes.push_back({d.at("sentence").get<int>(), d.at("who_says").get<std::string>()});
-            const auto subjects = json::parse(sc.text(5));
-            subjects.at("broad").get_to(s.broad);
-            subjects.at("finer").get_to(s.finer);
-            so.reset();
-            so.bind(1, s.id);
-            while (so.step())
-                s.sources.push_back({so.text(0), so.text(1),
-                                     so.null(2) ? std::nullopt : std::optional(so.number(2)), so.number(3) != 0});
-            out.scoops.push_back(std::move(s));
-        }
+        while (sc.step()) out.scoops.push_back(read_scoop(m_db, sc));
         return out;
     } catch (const std::exception& e) {
         return std::unexpected(e.what());
+    }
+}
+
+Store::Result<std::optional<Scoop>> Store::scoop(std::int64_t id) const {
+    try {
+        Statement sc(m_db, "SELECT id, rank, headline, sentences, disputes, subjects FROM scoops WHERE id = ?");
+        if (!sc.bind(1, id).step()) return std::nullopt;
+        return read_scoop(m_db, sc);
+    } catch (const std::exception& e) {
+        return std::unexpected(e.what());
+    }
+}
+
+Store::Result<std::map<Notes::Id, Note>> Store::notes() const {
+    try {
+        std::map<Notes::Id, Note> out;
+        Statement st(m_db, "SELECT id, kind, scoop, time, text, read, meaning, tone FROM notes");
+        while (st.step()) {
+            Note n;
+            const auto kind = st.text(1);
+            for (int i = 0; i < 5; ++i) if (kind == kKinds[i]) n.kind = static_cast<Note::Kind>(i);
+            n.scoop   = st.number(2);
+            n.time    = st.number(3);
+            n.text    = st.text(4);
+            n.read    = st.number(5) != 0;
+            n.meaning = st.text(6);
+            n.tone    = st.text(7);
+            out.emplace(st.number(0), std::move(n));
+        }
+        Statement ev(m_db, "SELECT note, subject, axis, step, position FROM evidence ORDER BY id");
+        while (ev.step())
+            out.at(ev.number(0)).evidence.push_back({ev.text(1), ev.text(2) == "view" ? Axis::View : Axis::Interest,
+                                                     static_cast<int>(ev.number(3)), ev.text(4)});
+        return out;
+    } catch (const std::exception& e) {
+        return std::unexpected(e.what());
+    }
+}
+
+std::string Store::put_note(Notes::Id id, const std::optional<Note>& note) {
+    try {
+        {
+            Transaction t(m_db);
+            Statement(m_db, "DELETE FROM notes WHERE id = ?").bind(1, id).step();    // its evidence goes too
+            if (note) {
+                Statement st(m_db, "INSERT INTO notes (id, kind, scoop, time, text, read, meaning, tone) "
+                                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+                st.bind(1, id).bind(2, std::string(kKinds[static_cast<int>(note->kind)]))
+                  .bind(3, note->scoop ? std::optional(note->scoop) : std::nullopt).bind(4, note->time)
+                  .bind(5, note->text).bind(6, std::int64_t{note->read}).bind(7, note->meaning)
+                  .bind(8, note->tone).step();
+                Statement ev(m_db, "INSERT INTO evidence (note, subject, axis, step, position) VALUES (?, ?, ?, ?, ?)");
+                for (const auto& e : note->evidence) {
+                    ev.reset();
+                    ev.bind(1, id).bind(2, e.subject).bind(3, std::string(e.axis == Axis::View ? "view" : "interest"))
+                      .bind(4, std::int64_t{e.step}).bind(5, e.position).step();
+                }
+            }
+            t.commit();
+        }
+        // The write-ahead file still holds the old pages: empty it, so erased
+        // words are gone from the disk and not only from the table. If the
+        // fetch is reading just now it is left for the next time.
+        sqlite3_wal_checkpoint_v2(m_db, nullptr, SQLITE_CHECKPOINT_TRUNCATE, nullptr, nullptr);
+        return "";
+    } catch (const std::exception& e) {
+        return e.what();
     }
 }
 
@@ -250,7 +344,7 @@ Store::Result<std::int64_t> Store::add_usage(std::int64_t time, const std::strin
 
 Store::Result<Store::Spent> Store::spent(std::int64_t month_start) const {
     try {
-        Statement st(m_db, "SELECT COALESCE((SELECT dollars FROM usage ORDER BY id DESC LIMIT 1), 0), "
+        Statement st(m_db, "SELECT COALESCE((SELECT dollars FROM usage WHERE purpose = 'news' ORDER BY id DESC LIMIT 1), 0), "
                            "COALESCE(SUM(CASE WHEN time >= ? THEN dollars END), 0), "
                            "COALESCE(SUM(dollars), 0) FROM usage");
         st.bind(1, month_start).step();

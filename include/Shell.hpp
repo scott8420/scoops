@@ -4,9 +4,13 @@
 #include "model/Settings.hpp"
 #include "model/Store.hpp"
 #include "Fetcher.hpp"
+#include "Learning.hpp"
 
 #include <giomm/menu.h>
 #include <gtkmm/applicationwindow.h>
+#include <gtkmm/label.h>
+#include <gtkmm/revealer.h>
+#include <sigc++/connection.h>
 
 #include <memory>
 #include <string>
@@ -27,12 +31,15 @@
 //   "Where does the sidebar come from?"  -> model/Look.cpp    (scoops_nav)
 //   "What changes the page's colour?"    -> Shell_helpers.cpp (sync_nav)
 //   "Where do the stories come from?"    -> Shell_helpers.cpp (show_news)
+//   "Who picks My interests?"            -> model/Order.cpp   (interests)
+//   "What happens to a comment?"         -> Learning.cpp      (comment)
 //   "Who fetches them?"                  -> Fetcher.cpp       (fetch)
 // ─────────────────────────────────────────────────────────────────────────────
 namespace scoops {
 
 class AboutWindow;
 class ClaudeDialog;
+class LearnedPage;
 class NewsPage;
 class ShortcutsDialog;
 
@@ -47,7 +54,6 @@ private:
     void build_shell();                          // category: zone: header, sidebar, stack
     void build_nav();                            // category: zone: the sidebar, from m_nav
     void build_pages();                          // category: zone: one page per sidebar item
-    Gtk::Widget* build_empty_page(const model::look::NavEntry& e);  // category: zone: a page still to come
     Glib::RefPtr<Gio::Menu> build_menu();        // category: zone: the menu
 
     void bind_actions();                         // category: bindings
@@ -59,12 +65,19 @@ private:
     void on_claude();                            // category: handler: key, model, cost
     void on_refresh();                           // category: handler
     void on_fetched(const Fetcher::Outcome& o);  // category: handler
+    void on_undo();                              // category: handler: typing first, then choices
+    void on_redo();                              // category: handler
+    void on_learned();                           // category: handler: a choice was made or taken back
     void on_settings(const model::Settings& s);  // category: handler
 
     void sync_nav();                             // category: helper: the page showing -> its row + the window's tint
 
     void open_store();                           // category: helper: settings and the story file
     void show_news();                            // category: helper: the last batch -> the cards
+    void show_interests();                       // category: helper: My interests, chosen and ordered
+    void set_status(const std::string& s);       // category: helper: the line on both news pages
+    void notice(const std::string& s);           // category: helper: a passing line under any page
+    bool typing(const char* action);             // category: helper: undo inside a text box
     void show_cost();                            // category: helper: on the page and in the dialog
     void start_fetch();                          // category: helper
     bool fetch_if_due();                         // category: helper: at launch, then every few minutes
@@ -81,9 +94,17 @@ private:
     widgets::Box        m_nav_pane;
     widgets::ListBox    m_nav_list;
     widgets::Stack      m_stack;
-    NewsPage*           m_importance = nullptr;  // owned by m_stack
+    NewsPage*           m_importance = nullptr;  // these three owned by m_stack
+    NewsPage*           m_interests = nullptr;
+    LearnedPage*        m_learned = nullptr;
+    Gtk::Revealer       m_notice_box;
+    Gtk::Label          m_notice;
+    sigc::connection    m_notice_timer;
 
     std::unique_ptr<model::Store> m_store;       // this thread's connection
+    std::unique_ptr<Learning>     m_learning;    // uses m_store
+    std::vector<model::Scoop> m_scoops;          // the batch showing, all of it
+    std::vector<std::string>  m_hidden;          // what My interests was last drawn without
     std::int64_t    m_last_batch = 0;            // when; 0 = none yet
     std::int64_t    m_last_try = 0;
     std::string     m_batch_words;               // who wrote it, how many were dropped

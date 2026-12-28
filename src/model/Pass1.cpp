@@ -72,12 +72,14 @@ const std::vector<std::string>& broad_subjects() {
 }
 
 std::string pass1_body(const Pass1Input& in) {
+    std::string ask = "Today is " + in.today + ". Write today's digest.";
+    for (const auto& a : in.avoid) ask += "\n" + a.sentence();
     json j = {
         {"model", in.model},
         {"max_tokens", 32000},
         {"stream", true},
         {"system", kSystem},
-        {"messages", {{{"role", "user"}, {"content", "Today is " + in.today + ". Write today's digest."}}}},
+        {"messages", {{{"role", "user"}, {"content", ask}}}},
         // "direct": each search is a plain call, so max_uses is a firm limit and
         // every page found comes back in full to check the links against.
         {"tools", {{{"type", "web_search_20260318"}, {"name", "web_search"},

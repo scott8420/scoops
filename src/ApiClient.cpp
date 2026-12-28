@@ -78,4 +78,29 @@ ApiClient::Result ApiClient::post(const std::string& body, const std::string& ke
     return out;
 }
 
+Answer ask(ApiClient& api, const std::string& body, const std::string& key, const std::string& model_id,
+           GCancellable* cancel, const std::function<void(int)>& on_search) {
+    const auto* info = model::find_model(model_id);
+    model::ReplyStream stream;
+    int seen = 0;
+    const auto http = api.post(body, key, info && info->fallbacks, cancel, [&](std::string_view bytes) {
+        stream.feed(bytes);
+        if (on_search && stream.searches_so_far() != seen) on_search(seen = stream.searches_so_far());
+    });
+    Answer a{stream.reply(), ""};
+    const auto& r = a.reply;
+    if (auto lg = log::get(log::Area::Net))
+        lg->info("{}: {}, {} tokens in, {} out, {} searches ({} failed), {} pages", model_id,
+                 r.stop_reason.empty() ? "no stop reason" : r.stop_reason,
+                 r.usage.input + r.usage.cache_read + r.usage.cache_write, r.usage.output, r.usage.searches,
+                 r.failed_searches, r.hits.size());
+    if (http.cancelled)              a.trouble = "It was stopped.";
+    else if (http.status != 200)     a.trouble = model::http_error_words(http.status, http.error_body);
+    else if (!stream.error().empty()) a.trouble = stream.error();
+    else if (http.broken || !stream.complete())
+        a.trouble = "The connection dropped before the answer was finished. Try again.";
+    else a.trouble = model::stop_words(r.stop_reason);
+    return a;
+}
+
 }  // namespace scoops

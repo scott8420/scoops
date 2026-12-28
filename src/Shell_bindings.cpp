@@ -10,6 +10,8 @@ void Shell::bind_actions() {
     add_action("shortcuts",     sigc::mem_fun(*this, &Shell::on_shortcuts));
     add_action("claude",        sigc::mem_fun(*this, &Shell::on_claude));
     add_action("refresh",       sigc::mem_fun(*this, &Shell::on_refresh));
+    add_action("undo",          sigc::mem_fun(*this, &Shell::on_undo));
+    add_action("redo",          sigc::mem_fun(*this, &Shell::on_redo));
     add_action("about",         sigc::mem_fun(*this, &Shell::on_about));
     add_action("quit",          [this] { close(); });
 }

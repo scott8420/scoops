@@ -7,5 +7,7 @@
   </gresource>
   <gresource prefix="/io/github/scott8420/Scoops/icons/scalable/apps">
     <file preprocess="xml-stripblanks" alias="scoops-logo-symbolic.svg">icons/scalable/apps/scoops-logo-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="scoops-thumb-down-symbolic.svg">icons/scalable/apps/scoops-thumb-down-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="scoops-thumb-up-symbolic.svg">icons/scalable/apps/scoops-thumb-up-symbolic.svg</file>
   </gresource>
 </gresources>
