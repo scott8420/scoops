@@ -2,6 +2,7 @@
 #include "ApiClient.hpp"
 #include "Keyring.hpp"
 #include "Log.hpp"
+#include "model/More.hpp"
 #include "model/Pass1.hpp"
 #include "model/Reply.hpp"
 #include "model/Store.hpp"
@@ -87,8 +88,8 @@ void Fetcher::on_dispatch() {
     }
 }
 
-// Pass 1, and only pass 1. It opens the story file to keep the news in; it never
-// reads the notes.
+// The two requests that write news, and only those. It opens the story file to
+// keep what they bring; it never reads the notes.
 Fetcher::Outcome Fetcher::fetch(const Job& job) {
     const auto lg = log::get(log::Area::Net);
     const auto stop = [](std::string why) { return Outcome{false, false, std::move(why)}; };
@@ -102,20 +103,22 @@ Fetcher::Outcome Fetcher::fetch(const Job& job) {
     if (!key) return stop("The keyring would not give Scoops your key: " + key.error() + ".");
     if (key->empty()) return {false, true, "Scoops needs your Claude API key before it can fetch news."};
 
-    auto body = model::pass1_body({job.model, today(), job.avoid});
+    const bool more = job.more.has_value();
+    const std::string doing = more ? "Searching for more on this story" : "Searching for today's news";
+    auto body = more ? model::more_body({job.model, today(), *job.more, job.avoid})
+                     : model::pass1_body({job.model, today(), job.avoid});
 
     ApiClient api;
     model::SourceBook book;
     model::Usage used;
     std::string answered = job.model, trouble, text;
     int searches = 0;
-    say("Searching for today's news");
+    say(doing);
 
     for (int turn = 0;; ++turn) {
         const auto [reply, why] = ask(api, body, *key, job.model, m_cancel, [&](int seen) {
             seen += searches;
-            say("Searching for today's news (" + std::to_string(seen) + (seen == 1 ? " search" : " searches") +
-                " so far)");
+            say(doing + " (" + std::to_string(seen) + (seen == 1 ? " search" : " searches") + " so far)");
         });
         used += reply.usage;                                 // counted even if it failed: it may be billed
         if (!reply.model.empty()) answered = reply.model;
@@ -131,11 +134,21 @@ Fetcher::Outcome Fetcher::fetch(const Job& job) {
     }
 
     if (used != model::Usage{})
-        if (const auto saved = (*store)->add_usage(now(), "news", answered, used); !saved && lg)
+        if (const auto saved = (*store)->add_usage(now(), more ? "more" : "news", answered, used); !saved && lg)
             lg->error("usage not saved: {}", saved.error());
     if (!trouble.empty()) return stop(trouble);
 
     say("Checking the sources");
+    if (more) {
+        auto detail = model::read_more(text, book);
+        if (!detail) return stop(detail.error());
+        detail->scoop = job.more->id;
+        detail->time = now();
+        detail->model = answered;
+        if (const auto bad = (*store)->add_detail(*detail); !bad.empty())
+            return stop("Scoops could not save the longer account: " + bad + ".");
+        return {true, false, ""};
+    }
     auto news = model::read_pass1(text, book);
     if (!news) return stop(news.error());
     if (lg) {

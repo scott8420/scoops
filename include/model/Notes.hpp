@@ -3,7 +3,7 @@
 // follow from it.
 //
 // One record holds one thing Scott did (a comment, a thumb, Not interested, a
-// weight set by hand) together with the evidence it gave. Weights are never
+// weight set by hand, a page color) together with the evidence it gave. Weights are never
 // stored: they are the sum of the evidence, so erasing or undoing a record
 // takes back exactly what it added (REQUIREMENTS A7, A9).
 //
@@ -37,13 +37,13 @@ struct Evidence {
 };
 
 struct Note {
-    enum class Kind { Comment, Up, Down, Hide, Set };
+    enum class Kind { Comment, Up, Down, Hide, Set, Color };
     Kind                  kind = Kind::Comment;
-    std::int64_t          scoop = 0;         // 0 for Set and none
+    std::int64_t          scoop = 0;         // 0 for Set and Color
     std::int64_t          time = 0;
-    std::string           text;              // Comment: Scott's words. Hide: the subject
+    std::string           text;              // Comment: Scott's words. Hide: the subject. Color: the page
     bool                  read = true;       // Comment: false until the distiller has answered
-    std::string           meaning;           // Comment: the distilled line
+    std::string           meaning;           // Comment: the distilled line. Color: the color (Tint.hpp)
     std::string           tone;              // Comment: scoop wording Scott objected to
     std::vector<Evidence> evidence;
     std::optional<int>    gauge = {};        // Comment: where Scott set this story's gauge
@@ -116,6 +116,11 @@ std::string              main_subject(const Scoop& s);
 // is sent. Made again from the stored scoops, so nothing else can be in it.
 std::vector<AvoidWording> tone_notes(const Notes& n, const Store& store);
 
+// The pages whose color Scott changed, by page id.
+std::map<std::string, std::string> page_colors(const Notes& n);
+// Whether there is anything but colors.
+bool anything_learned(const Notes& n);
+
 // -- The verbs: every choice Scott can make here ------------------------------
 namespace notes {
 // Pressing a lit thumb takes it back; pressing the other one swaps them.
@@ -133,6 +138,10 @@ std::optional<Notes::Id> correction_of(const Notes& n, std::int64_t scoop);
 bool      edit_meaning(NoteJournal& j, Notes& n, Notes::Id id, const std::string& meaning);
 // Kept as one record of its own per weight, so it too can be seen and erased.
 bool      set_weight(NoteJournal& j, Notes& n, const Weight& w, int value, std::int64_t now);
+// An empty value goes back to the page's starting color. Trying one after the
+// other for a page, quickly, is one step.
+bool      color(NoteJournal& j, Notes& n, const std::string& page, const std::string& value, std::int64_t now);
+bool      starting_colors(NoteJournal& j, Notes& n);
 bool      erase(NoteJournal& j, Notes& n, Notes::Id id);
 bool      erase_subject(NoteJournal& j, Notes& n, const std::string& subject);   // comments stay, without it
 bool      erase_tone(NoteJournal& j, Notes& n, Notes::Id id);

@@ -1,6 +1,7 @@
 #include "Shell.hpp"
 #include "AboutWindow.hpp"
 #include "ClaudeDialog.hpp"
+#include "ColorsDialog.hpp"
 #include "Log.hpp"
 #include "LearnedPage.hpp"
 #include "NewsPage.hpp"
@@ -40,6 +41,25 @@ void Shell::on_claude() {
     m_claude->show(*this, m_settings, spent());
 }
 
+void Shell::on_colors() {
+    if (!m_learning) return;
+    if (!m_colors_dialog) {
+        m_colors_dialog = std::make_unique<ColorsDialog>(m_nav);
+        m_colors_dialog->insert_action_group("win", Glib::RefPtr<Gio::ActionGroup>(
+            Glib::wrap(G_ACTION_GROUP(g_object_ref(gobj())))));          // Ctrl+Z works there too
+        m_colors_dialog->signal_picked().connect([this](const std::string& page, const std::string& value) {
+            on_nav(page);                                                // so the change is seen
+            bool start = false;
+            for (const auto& e : m_nav) start = start || (e.id == page && e.tint == value);
+            m_learning->color(page, start ? "" : value);
+        });
+        m_colors_dialog->signal_reset().connect([this] { m_learning->starting_colors(); });
+    }
+    apply_colors();
+    m_colors_dialog->set_transient_for(*this);
+    m_colors_dialog->present();
+}
+
 void Shell::on_settings(const model::Settings& s) {
     m_settings = s;
     if (m_learning) m_learning->set_models(s.reader_model, s.gauge_model);
@@ -72,6 +92,7 @@ void Shell::on_learned() {
     for (auto* p : {m_importance, m_interests}) p->refresh_choices();
     if (model::hidden_subjects(m_learning->notes()) != m_hidden || passing_ids() != m_passing) show_cards();
     m_learned->refresh();
+    if (model::page_colors(m_learning->notes()) != m_colors) apply_colors();
 }
 
 void Shell::on_refresh() { start_fetch(); }

@@ -2,7 +2,7 @@
 # Scoops install.
 #
 #   ./install.sh                 install to ~/.local (no sudo)
-#   ./install.sh --release   build an optimised copy in build-release/, install that
+#   ./install.sh --release       build an optimised copy in build-release/, install that
 #   ./install.sh --system        install to /usr/local (sudo)
 #   ./install.sh --prefix DIR    install to DIR
 #   ./install.sh --build         run ./build.sh first
@@ -59,6 +59,8 @@ if [[ ! -x $BUILD_TREE/$APP ]]; then
     echo "install.sh: $BUILD_TREE/$APP not found -- run ./build.sh (or pass --build)" >&2
     exit 1
 fi
+
+PREFIX="$(realpath -m "$PREFIX")"          # the menu entry and the manifest need full paths
 
 SUDO=()
 probe="$PREFIX"

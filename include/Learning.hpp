@@ -48,6 +48,8 @@ public:
     void erase(model::Notes::Id id);
     void erase_subject(const std::string& subject);
     void erase_tone(model::Notes::Id id);
+    void color(const std::string& page, const std::string& value);   // empty = its starting color
+    void starting_colors();
     void undo();
     void redo();
     std::string undo_label() const { return m_journal.undo_label(); }   // empty = nothing to undo

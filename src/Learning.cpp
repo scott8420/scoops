@@ -65,6 +65,11 @@ void Learning::erase(model::Notes::Id id) { verb::erase(m_journal, m_notes, id);
 void Learning::erase_subject(const std::string& subject) { verb::erase_subject(m_journal, m_notes, subject); }
 void Learning::erase_tone(model::Notes::Id id) { verb::erase_tone(m_journal, m_notes, id); }
 
+void Learning::color(const std::string& page, const std::string& value) {
+    verb::color(m_journal, m_notes, page, value, now());
+}
+void Learning::starting_colors() { verb::starting_colors(m_journal, m_notes); }
+
 void Learning::undo() {
     if (const auto r = m_journal.undo(); r.done) m_say.emit("Undone: " + r.label + ".");
 }

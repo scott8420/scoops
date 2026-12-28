@@ -20,6 +20,7 @@ pkg_check_modules(SECRET REQUIRED IMPORTED_TARGET libsecret-1)
 add_library(scoops_model STATIC
     src/model/Look.cpp
     src/model/Distill.cpp
+    src/model/More.cpp
     src/model/Notes.cpp
     src/model/Order.cpp
     src/model/Pass1.cpp
@@ -30,6 +31,7 @@ add_library(scoops_model STATIC
     src/model/Shortcuts.cpp
     src/model/Sources.cpp
     src/model/Store.cpp
+    src/model/Tint.cpp
     src/model/Tone.cpp
     src/model/Usage.cpp
 )
@@ -76,11 +78,13 @@ add_executable(scoops
     src/Keyring.cpp
     src/Reader.cpp
     src/Learning.cpp
+    src/Details.cpp
     src/LearnedPage.cpp
     src/NewsPage.cpp
     src/ScoopCard.cpp
     src/Gauge.cpp
     src/ClaudeDialog.cpp
+    src/ColorsDialog.cpp
     src/AboutWindow.cpp
     src/ShortcutsDialog.cpp
     src/Registry.cpp

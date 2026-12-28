@@ -7,12 +7,13 @@
 
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
-// Fetcher -- getting the news, on a thread of its own (RULES 22): the key from
-// the keyring, the request, the link check, and the batch into the story file.
+// Fetcher -- getting the news, or more on one story, on a thread of its own (RULES 22): the key from
+// the keyring, the request, the link check, and the answer into the story file.
 // The window hears about it through two signals, on its own thread.
 //
 // Destroying it cancels a fetch under way and waits for the thread to end.
@@ -32,6 +33,7 @@ public:
     struct Job {
         std::string                      model;
         std::vector<model::AvoidWording> avoid;    // scoop wording, and all it is told of Scott
+        std::optional<model::Scoop>      more = {};   // Tell me more on this one, instead of the news
     };
     // False if one is already running: a second press does nothing.
     bool start(Job job);

@@ -4,6 +4,7 @@
 
 #include "model/Distill.hpp"
 #include "model/Look.hpp"
+#include "model/More.hpp"
 #include "model/Notes.hpp"
 #include "model/Pass1.hpp"
 #include "model/Pass2.hpp"
@@ -16,6 +17,7 @@
 #include "model/Shortcuts.hpp"
 #include "model/Stones.hpp"
 #include "model/Store.hpp"
+#include "model/Tint.hpp"
 #include "model/Undo.hpp"
 
 #include <json.hpp>
@@ -652,6 +654,7 @@ int main() {
                                          {{"card fees", Axis::View, 2, "Card fees should be capped"},
                                           {"card fees", Axis::Interest, 1, ""}}});
                 n.put(n.fresh_id(), Note{Note::Kind::Hide, 8, 2, "golf", true, "", "", {}});
+                n.put(n.fresh_id(), Note{Note::Kind::Color, 0, 3, "learned", true, "rose", "", {}});
             }
         };
         const auto value = [](const Notes& n, const std::string& subject, Axis axis) {
@@ -686,9 +689,9 @@ int main() {
             check("A8: a thumb moves interest only", only_interest());
             nt::thumb(f.j, f.n, f.s, false, 9);
             check("thumb: the other one takes its place",
-                  value(f.n, "card fees", Axis::Interest) == 0 && nt::thumb_of(f.n, 7) == -1 && f.n.all().size() == 3);
+                  value(f.n, "card fees", Axis::Interest) == 0 && nt::thumb_of(f.n, 7) == -1 && f.n.all().size() == 4);
             nt::thumb(f.j, f.n, f.s, false, 9);
-            check("thumb: a lit one pressed again is taken back", nt::thumb_of(f.n, 7) == 0 && f.n.all().size() == 2);
+            check("thumb: a lit one pressed again is taken back", nt::thumb_of(f.n, 7) == 0 && f.n.all().size() == 3);
             const auto w = model::weights(f.n).size();
             nt::hide(f.j, f.n, f.s, 9);
             check("A8: Not interested moves no weight at all",
@@ -840,7 +843,7 @@ int main() {
             check("store: a batch to carry over goes in", st && (*st)->add_batch(sample).has_value());
         }
         check("store: made into a file of the last version",
-              raw("DROP TABLE evidence; DROP TABLE notes; DROP TABLE gauge; PRAGMA user_version = 1"));
+              raw("DROP TABLE evidence; DROP TABLE notes; DROP TABLE gauge; DROP TABLE colors; DROP TABLE details; PRAGMA user_version = 1"));
         {
             auto st = model::Store::open(file);
             const auto last = st ? (*st)->last_batch() : std::unexpected(st.error());
@@ -1015,7 +1018,7 @@ int main() {
             kept = m.all();
         }
         check("store: made into a file of s004",
-              raw("DROP TABLE gauge; ALTER TABLE notes DROP COLUMN gauge; PRAGMA user_version = 2"));
+              raw("DROP TABLE colors; DROP TABLE details; DROP TABLE gauge; ALTER TABLE notes DROP COLUMN gauge; PRAGMA user_version = 2"));
         {
             auto st = model::Store::open(file);
             check("store: a file of s004 is brought up to date and keeps its notes",
@@ -1046,6 +1049,120 @@ int main() {
                   again.load().empty() && again.all() == m.all() && nt::correction_of(again, scoop));
         }
         fs::remove_all(dir);
+    }
+
+    // -- Tell me more, and page colors --------------------------------------------
+    {
+        std::cout << "\n-- tell me more --\n";
+        namespace fs = std::filesystem;
+        namespace tn = model::tint;
+        using nlohmann::json;
+        const std::int64_t now = 1'800'000'000;
+        auto s = model::sample_batch(now).scoops.front();
+        // By structure, as for pass 1: a field added here stops this compiling.
+        const model::MoreInput in{"claude-haiku-5-5", "2026-12-28", s, {}};
+        const auto& [only_model, only_today, only_scoop, only_wording] = in;
+        static_assert(std::is_same_v<decltype(in.avoid), std::vector<model::AvoidWording>>);
+        const auto body = model::more_body(in);
+        const auto j = json::parse(body);
+        check("A2: Tell me more is told the story, the date and wording to avoid, and that is all it can be",
+              only_model == in.model && only_today == in.today && only_scoop == s && only_wording.empty() &&
+              j["messages"].size() == 1 && j["tools"][0]["max_uses"] == model::kSearchesForMore &&
+              j["tools"][0]["allowed_callers"] == json::array({"direct"}));
+        const auto word = s.headline.substr(0, s.headline.find(' '));
+        const auto with = model::more_body({in.model, in.today, s, {*model::AvoidWording::from(word, s)}});
+        check("more: wording to avoid goes in as the fixed sentence",
+              json::parse(with)["messages"][0]["content"].get<std::string>() ==
+                  j["messages"][0]["content"].get<std::string>() + "\nAvoid wording like \"" + word + "\".");
+
+        model::SourceBook book;
+        book.add({"https://www.example.com/wall", "The wall", "3 hours ago"}, now);
+        const auto read = [&](json paragraphs, json disputes, json sources) {
+            return model::read_more(json{{"paragraphs", paragraphs}, {"disputes", disputes}, {"sources", sources}}.dump(), book);
+        };
+        const auto two = json::array({"One.", "Two."});
+        const auto link = json::array({"https://example.com/made-up", "http://example.com/wall#x"});
+        const auto got = read(two, json::array({{{"paragraph", 2}, {"who_says", "A says one thing."}}}), link);
+        check("more: a sound account, with only the links the search returned",
+              got && got->paragraphs.size() == 2 && got->disputes == std::vector<model::Dispute>{{1, "A says one thing."}} &&
+              got->sources == std::vector<model::Source>{{"The wall", "https://www.example.com/wall", now - 10800, false}});
+        check("more: no real link, nothing in it, or a stray dispute is an error in words",
+              !read(two, json::array(), json::array({"https://example.com/made-up"})) &&
+              !read(json::array(), json::array(), link) && !read(json::array({" "}), json::array(), link) &&
+              !read(two, json::array({{{"paragraph", 3}, {"who_says", "x"}}}), link) && !model::read_more("hello", book));
+
+        std::string tmpl = (fs::temp_directory_path() / "scoops-selftest-XXXXXX").string();
+        if (!::mkdtemp(tmpl.data()) || !got) return 1;
+        const fs::path dir = tmpl, file = dir / "scoops.db";
+        const auto raw = [&](const std::string& sql) {
+            sqlite3* db = nullptr;
+            sqlite3_open(file.c_str(), &db);
+            const bool ok = sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
+            sqlite3_close(db);
+            return ok;
+        };
+        {
+            auto st = model::Store::open(file);
+            if (!st || !(*st)->add_batch(model::sample_batch(now))) return 1;
+        }
+        check("store: made into a file of s005", raw("DROP TABLE colors; DROP TABLE details; PRAGMA user_version = 3"));
+        {
+            auto st = model::Store::open(file);
+            if (!st) return 1;
+            auto& store = **st;
+            const auto last = store.last_batch();
+            check("store: a file of s005 is brought up to date and keeps its news",
+                  last && *last && (**last).scoops.size() == 15);
+            auto d = *got;
+            d.scoop = (**last).scoops.front().id;
+            d.time = now;
+            d.model = "claude-haiku-5-5";
+            check("store: no longer account yet, and that is not an error", store.detail(d.scoop) && !*store.detail(d.scoop));
+            const bool put = store.add_detail(d).empty();
+            const auto back = store.detail(d.scoop);
+            check("store: a longer account comes back as it was", put && back && *back && **back == d);
+            check("store: a longer account is final",
+                  !store.add_detail(d).empty() && !raw("UPDATE details SET paragraphs = '[]'"));
+
+            model::Notes n(&store);
+            model::NoteJournal jr(n);
+            model::notes::color(jr, n, "importance", "sky", 1);
+            model::notes::color(jr, n, "learned", "#336699", 2);
+            check("colors: kept by page, and not counted as learning",
+                  model::page_colors(n) == std::map<std::string, std::string>{{"importance", "sky"}, {"learned", "#336699"}} &&
+                  !model::anything_learned(n) && model::weights(n).empty());
+            model::Notes again(&store);
+            check("A14: colors come back after closing", again.load().empty() && again.all() == n.all());
+            model::notes::starting_colors(jr, n);
+            const bool none = model::page_colors(n).empty();
+            jr.undo();
+            check("colors: the starting colors in one step, and back", none && n.all() == again.all());
+            check("colors: the same color again is no step", !model::notes::color(jr, n, "learned", "#336699", 50));
+        }
+        fs::remove_all(dir);
+
+        check("tint: only #rrggbb is read", tn::parse("#1a2B3c") && !tn::parse("1a2b3c") && !tn::parse("#12345") &&
+              !tn::parse("#12345g") && !tn::parse("red") && tn::hex(*tn::parse("#1a2B3c")) == "#1a2b3c");
+        bool readable = true;
+        std::string worst;
+        for (int r = 0; r <= 255; r += 51)
+            for (int g = 0; g <= 255; g += 51)
+                for (int b = 0; b <= 255; b += 51) {
+                    const auto c = tn::readable({r / 255.0, g / 255.0, b / 255.0});
+                    if (tn::white_contrast(c) < 4.5 || tn::white_contrast(tn::brightest(c)) < 4.5) {
+                        readable = false;
+                        worst = tn::hex(c);
+                    }
+                }
+        check("R9.4: white text reads at 4.5 to 1 on any color of your own", readable, worst);
+        check("tint: a color that already reads well is left alone",
+              tn::hex(tn::readable(*tn::parse("#203050"))) == "#203050");
+        const auto css = tn::own_css({{"importance", "#ffff00"}, {"interests", "sky"}, {"learned", "nonsense"}});
+        bool clean = css.find("window.look.tint-own-importance {") != std::string::npos &&
+                     css.find("interests") == std::string::npos && css.find("learned") == std::string::npos;
+        for (const char* mark : {".gauge", ".disputed", ".source"})
+            if (css.find(mark) != std::string::npos) clean = false;
+        check("RULES 20: a color of your own touches the page and its button, and no mark", clean);
     }
 
     // -- Settings ---------------------------------------------------------------

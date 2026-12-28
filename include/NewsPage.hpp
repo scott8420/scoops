@@ -15,6 +15,7 @@
 // Given scoops already chosen and in order (model/Order); it never sorts.
 namespace scoops {
 
+class Details;
 class Learning;
 class ScoopCard;
 
@@ -23,7 +24,7 @@ public:
     NewsPage(const std::string& id, const std::string& title, const std::string& sub);
 
     // A card already here is kept, so a half-written comment stays in its box.
-    void show_scoops(const std::vector<model::Scoop>& scoops, Learning& learning);
+    void show_scoops(const std::vector<model::Scoop>& scoops, Learning& learning, Details& details);
     void set_empty(const std::string& plain_sentence);    // shown only when there are no cards
     void refresh_choices();                               // thumbs, comments: the order stays
     void set_status(const std::string& plain_sentence);   // empty hides it
