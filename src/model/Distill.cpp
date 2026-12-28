@@ -23,7 +23,7 @@ weights: what the comment tells you, as steps on subjects. There are two kinds, 
 Step 1 is mild and 2 is strong. For interest, leave "position" empty.
 Use at most three weights. Use none when the comment is unclear, is only a question, or says nothing about interests or views. An empty list is a good answer.
 
-Subject names: use a known name from the lists when one fits, spelled the same way. Otherwise give a short, common name for exactly what the comment is about, no broader. When a known position covers the view, copy its subject and statement exactly and choose the sign to fit; if the reader takes the opposite side, use a minus.
+Subject names: use a known name from the lists when one fits, spelled the same way. Otherwise give a short, common name for exactly what the comment is about, no broader. Word a position the plainest way, saying what should happen or what is good, never what should not, so that the same view gets the same statement each time; a reader who is against it gets a minus.
 
 wording: only when the reader objects to how the story is worded (loaded, slanted, hyped, unclear). Copy the objectionable words from the story exactly, as few as possible. Otherwise leave it empty. Objecting to what happened is not objecting to wording.
 
@@ -46,11 +46,9 @@ json closed(json properties) {
 }  // namespace
 
 DistillInput distill_input(const std::string& model, const Note& note, const Scoop& scoop, const Notes& all) {
-    DistillInput in{model, note.text, scoop, {}, {}};
-    for (const auto& w : weights(all)) {
+    DistillInput in{model, note.text, scoop, {}};
+    for (const auto& w : weights(all))
         if (in.subjects.empty() || in.subjects.back() != w.subject) in.subjects.push_back(w.subject);
-        if (w.axis == Axis::View) in.positions.push_back({w.subject, Axis::View, 0, w.position});
-    }
     return in;
 }
 
@@ -60,10 +58,8 @@ std::string distill_body(const DistillInput& in) {
     for (const auto& d : in.scoop.disputes) story["disputes"].push_back(d.who_says);
     for (const auto& s : in.scoop.finer) story["subjects"].push_back(s);
     for (const auto& s : in.scoop.broad) story["subjects"].push_back(s);
-    auto positions = json::array();
-    for (const auto& p : in.positions) positions.push_back({{"subject", p.subject}, {"position", p.position}});
     const json ask = {{"story", story}, {"comment", in.comment}, {"known_subjects", in.subjects},
-                      {"known_positions", positions}, {"broad_subjects", broad_subjects()}};
+                      {"broad_subjects", broad_subjects()}};
     const auto weight = closed({
         {"subject", {{"type", "string"}}},
         {"kind", {{"type", "string"}, {"enum", {"interest", "view"}}}},

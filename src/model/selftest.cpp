@@ -785,7 +785,10 @@ int main() {
         check("distiller: one comment, its story and the known subjects, and no tools",
               !j.contains("tools") && ask["comment"] == note.text && ask["story"]["headline"] == f.s.headline &&
               ask["known_subjects"] == json::array({"card fees"}) &&
-              ask["known_positions"][0]["position"] == "Card fees should be capped" && ask.size() == 5);
+              ask.size() == 4);
+        check("R8.2: no position, weight or other comment goes along with a comment",
+              model::distill_body(in).find("should be capped") == std::string::npos &&
+              model::distill_body(in).find("Supports the cap") == std::string::npos);
         const auto weigh = [](const char* subject, const char* kind, int step, const char* position) {
             return json{{"subject", subject}, {"kind", kind}, {"step", step}, {"position", position}};
         };

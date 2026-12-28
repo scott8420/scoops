@@ -1,7 +1,9 @@
 #pragma once
 // model/Distill.hpp -- the request that READS A COMMENT (the distiller). It
-// knows Scott: one comment, the story it is on, and the subjects already known.
-// It writes no news, and nothing it returns can reach a scoop's text.
+// knows Scott: one comment, the story it is on, and the NAMES of subjects already
+// known. No weight and no position goes along: the views leave the machine only
+// for the gauge (R8.2). It writes no news, and nothing it returns can reach a
+// scoop's text.
 #include "model/Notes.hpp"
 
 #include <expected>
@@ -15,7 +17,6 @@ struct DistillInput {
     std::string              comment;
     Scoop                    scoop;
     std::vector<std::string> subjects;     // known names, so the same one is used again
-    std::vector<Evidence>    positions;    // known views: subject and position
 };
 DistillInput distill_input(const std::string& model, const Note& note, const Scoop& scoop, const Notes& all);
 
