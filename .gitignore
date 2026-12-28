@@ -1,0 +1,12 @@
+/build/
+/build-release/
+compile_commands.json
+*.o
+*.a
+.cache/
+
+# Never in the repo (RULES 15 to 17): keys, databases
+*.db
+*.db-shm
+*.db-wal
+.env

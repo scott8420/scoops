@@ -1,0 +1,15 @@
+#include "Shell.hpp"
+
+// Shell_bindings.cpp -- BINDINGS. Actions to handlers; keys come from
+// model::shortcut_registry() (App::on_startup).
+
+namespace scoops {
+
+void Shell::bind_actions() {
+    add_action("dump-registry", sigc::mem_fun(*this, &Shell::on_dump_registry));
+    add_action("shortcuts",     sigc::mem_fun(*this, &Shell::on_shortcuts));
+    add_action("about",         sigc::mem_fun(*this, &Shell::on_about));
+    add_action("quit",          [this] { close(); });
+}
+
+}  // namespace scoops

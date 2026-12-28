@@ -1,0 +1,46 @@
+#pragma once
+// model/Look.hpp -- the GTK-free half of the look (Cairn's look stone, from
+// Rouster).
+//
+// The sidebar as data: sections and items (id, icon, title, tint). The Shell
+// builds the rows and the pages from it; lint() catches a duplicate id, an
+// unknown tint or an item with no id before anyone sees a broken sidebar.
+//
+// The tint names are the CSS classes in resources/look.css (.tint-<name>).
+// The pages' starting colours are REQUIREMENTS R9.2; choosing others, and
+// colours of your own, is model/Tint (s006).
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace scoops::model::look {
+
+// The twelve tints, by hue. Rouster's module colours, renamed.
+const std::vector<std::string>& tints();
+bool is_tint(std::string_view t);
+
+struct NavEntry {
+    bool        section = false;   // a header row: title only, not selectable
+    std::string id;                // the stack child name (items)
+    std::string icon;              // icon name (items)
+    std::string title;
+    std::string tint;              // a name from tints() (items)
+    std::string sub;               // one line under the page title (items)
+};
+
+// Scoops' sidebar: Importance, My interests, What I've learned (R2.7).
+std::vector<NavEntry> scoops_nav();
+
+// Problems, one line each; empty = clean.
+std::vector<std::string> lint(const std::vector<NavEntry>& nav);
+
+// The tint names a stylesheet defines a window gradient for
+// (`window.look.tint-<name> {`). The selftest compares this to tints().
+std::vector<std::string> css_tints(std::string_view css);
+
+// True when a CSS comment contains a double hyphen (GTK's parser has been
+// unkind to them; the house rule is none).
+bool css_comment_has_double_hyphen(std::string_view css);
+
+}  // namespace scoops::model::look

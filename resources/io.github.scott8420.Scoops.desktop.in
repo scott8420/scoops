@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Scoops
+GenericName=News Reader
+Comment=The news, short and plain, with sources
+Exec=@BINDIR@/scoops
+Icon=io.github.scott8420.Scoops
+Terminal=false
+Categories=Network;News;GTK;
+Keywords=news;headlines;stories;
+StartupNotify=true
+StartupWMClass=io.github.scott8420.Scoops

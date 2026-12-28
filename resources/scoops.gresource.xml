@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The prefix mirrors the app id. GTK looks for .../icons/scalable/apps/, and
+     App passes only .../icons to add_resource_path. -->
+<gresources>
+  <gresource prefix="/io/github/scott8420/Scoops">
+    <file>look.css</file>
+  </gresource>
+  <gresource prefix="/io/github/scott8420/Scoops/icons/scalable/apps">
+    <file preprocess="xml-stripblanks" alias="scoops-logo-symbolic.svg">icons/scalable/apps/scoops-logo-symbolic.svg</file>
+  </gresource>
+</gresources>
