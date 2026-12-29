@@ -31,11 +31,10 @@ AboutWindow::AboutWindow(Gtk::Window& parent) {
     page->set_margin(24);
     page->set_halign(Gtk::Align::CENTER);
 
-    // Hero logo: symbolic icon from the gresource bundle, recoloured to the
-    // theme foreground by GTK. Proof the resource pipeline resolved.
+    // The app icon, from the binary, so it shows without being installed.
     auto* logo = Gtk::make_managed<widgets::Image>(widgets::unregistered, "shell.about.logo");
-    logo->set_from_icon_name("scoops-logo-symbolic");
-    logo->set_pixel_size(88);
+    logo->set_from_icon_name("io.github.scott8420.Scoops");
+    logo->set_pixel_size(112);
     page->append(*logo);
 
     auto* name = Gtk::make_managed<widgets::Label>(widgets::unregistered, "shell.about.name");
@@ -48,7 +47,9 @@ AboutWindow::AboutWindow(Gtk::Window& parent) {
     page->append(*tagline);
 
     auto* note = Gtk::make_managed<widgets::Label>(widgets::unregistered, "shell.about.note",
-                                                   "Version " SCOOPS_VERSION "\nMIT license. Copyright (c) 2026 Scott Combs");
+                                                   "Version " SCOOPS_VERSION "\nMIT license. Copyright (c) 2026 Scott Combs\n\n"
+                                                   "Icon drawn after \"Livers, a young newsie\",\na photo by Lewis W. Hine, "
+                                                   "Library of Congress.");
     note->set_justify(Gtk::Justification::CENTER);
     note->set_margin_top(6);
     note->add_css_class("dim");

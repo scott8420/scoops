@@ -42,3 +42,9 @@ Ubuntu: `sudo apt install libgtkmm-4.0-dev libspdlog-dev libsqlite3-dev libsoup-
 ```
 
 gtkmm 4 and C++23, built on the Cairn starter. MIT license.
+
+## Icon
+
+An original drawing, MIT like the rest, based on the photo "'Livers' a young newsie"
+by Lewis W. Hine, National Child Labor Committee Collection, Library of Congress,
+[nclc 03541](https://www.loc.gov/resource/nclc.03541/) (public domain).
