@@ -114,6 +114,7 @@ const std::vector<ShortcutSpec>& shortcut_registry() {
 
         {"General", "win.about",     {"F1"}, "", "About Scoops"},
         {"General", "win.claude",    {"<Ctrl>comma"}, "", "Claude and cost: key, model, spending"},
+        {"General", "win.colors",    {"<Ctrl><Shift>c"}, "", "Colors: change each page's color"},
         {"General", "win.opposing",  {"<Ctrl>o"}, "", "Only stories that go against your views, or all"},
         {"General", "win.refresh",   {"<Ctrl>r", "F5"}, "", "Fetch the news now"},
         {"General", "win.shortcuts", {"<Ctrl>question", "<Ctrl>slash"}, "",

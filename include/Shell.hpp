@@ -3,6 +3,7 @@
 #include "model/Look.hpp"
 #include "model/Settings.hpp"
 #include "model/Store.hpp"
+#include "Details.hpp"
 #include "Fetcher.hpp"
 #include "Learning.hpp"
 
@@ -12,6 +13,7 @@
 #include <gtkmm/revealer.h>
 #include <sigc++/connection.h>
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -39,6 +41,7 @@ namespace scoops {
 
 class AboutWindow;
 class ClaudeDialog;
+class ColorsDialog;
 class LearnedPage;
 class NewsPage;
 class ShortcutsDialog;
@@ -63,6 +66,7 @@ private:
     void on_shortcuts();                         // category: handler
     void on_about();                             // category: handler
     void on_claude();                            // category: handler: key, model, cost
+    void on_colors();                            // category: handler: the page colors
     void on_refresh();                           // category: handler
     void on_fetched(const Fetcher::Outcome& o);  // category: handler
     void on_opposing();                          // category: handler: the filter, on or off
@@ -71,6 +75,8 @@ private:
     void on_learned();                           // category: handler: a choice was made or taken back
     void on_settings(const model::Settings& s);  // category: handler
 
+    void apply_colors();                         // category: helper: Scott's colors -> the window and the dialog
+    std::string page_color(const std::string& id) const;  // category: helper
     void sync_nav();                             // category: helper: the page showing -> its row + the window's tint
 
     void open_store();                           // category: helper: settings and the story file
@@ -106,6 +112,8 @@ private:
 
     std::unique_ptr<model::Store> m_store;       // this thread's connection
     std::unique_ptr<Learning>     m_learning;    // uses m_store
+    std::unique_ptr<Details>      m_details;     // Tell me more; uses m_store
+    std::map<std::string, std::string> m_colors; // by page: only those Scott changed
     std::vector<model::Scoop> m_scoops;          // the batch showing, all of it
     bool                      m_opposing = false;   // only stories whose gauge reads Opposes
     std::vector<std::string>  m_hidden;          // what the cards were last drawn with: hidden subjects,
@@ -116,6 +124,7 @@ private:
     model::Settings m_settings;
     std::unique_ptr<ClaudeDialog> m_claude;      // hide-on-close, built on first open
 
+    std::unique_ptr<ColorsDialog>    m_colors_dialog;   // same
     std::unique_ptr<AboutWindow>     m_about;       // hide-on-close, built on first open
     std::unique_ptr<ShortcutsDialog> m_shortcuts;   // same
 

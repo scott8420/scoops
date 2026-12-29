@@ -9,6 +9,7 @@ void Shell::bind_actions() {
     add_action("dump-registry", sigc::mem_fun(*this, &Shell::on_dump_registry));
     add_action("shortcuts",     sigc::mem_fun(*this, &Shell::on_shortcuts));
     add_action("claude",        sigc::mem_fun(*this, &Shell::on_claude));
+    add_action("colors",        sigc::mem_fun(*this, &Shell::on_colors));
     add_action("refresh",       sigc::mem_fun(*this, &Shell::on_refresh));
     add_action("opposing",      sigc::mem_fun(*this, &Shell::on_opposing));
     add_action("undo",          sigc::mem_fun(*this, &Shell::on_undo));

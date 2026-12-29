@@ -84,7 +84,7 @@ void LearnedPage::draw() {
 
     while (auto* c = m_list.get_first_child()) m_list.remove(*c);
     const auto& notes = m_learning->notes();
-    if (notes.all().empty()) {
+    if (!model::anything_learned(notes)) {
         m_list.append(*text("Nothing yet. Press a thumb or leave a comment on a story, and what Scoops "
                             "learns from it shows up here.", "dim"));
         return;

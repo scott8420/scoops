@@ -1,6 +1,8 @@
 #include "ScoopCard.hpp"
 #include "Gauge.hpp"
+#include "Details.hpp"
 #include "Learning.hpp"
+#include "model/Usage.hpp"
 
 #include <glibmm/markup.h>
 #include <gtkmm/image.h>
@@ -8,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <ctime>
 
 namespace scoops {
 
@@ -30,6 +33,19 @@ void paint_thumb(Gtk::Button& b, const char* icon, const char* words, bool lit) 
     b.set_tooltip_text(lit ? "Press again to take it back" : "About the subject, not whether you agree");
     if (lit) b.add_css_class("lit"); else b.remove_css_class("lit");
 }
+
+std::string source_links(const std::vector<model::Source>& sources, std::int64_t now) {
+    std::string out;
+    for (const auto& s : sources) {
+        const auto site = model::site(s.url);
+        if (site.empty()) continue;                      // never a link to anything but the web
+        if (!out.empty()) out += "   \u00b7   ";
+        out += "<a href=\"" + Glib::Markup::escape_text(s.url) + "\" title=\"" +
+               Glib::Markup::escape_text(Glib::Markup::escape_text(s.title)) + "\">" +
+               Glib::Markup::escape_text(site) + "</a> " + model::when(now, s);
+    }
+    return out;
+}
 }  // namespace
 
 std::string signed_number(int n) {
@@ -41,8 +57,8 @@ std::string weight_words(const std::string& subject, model::Axis axis, const std
     return subject + ", " + (value < 0 ? "against" : "for") + " \u201c" + position + "\u201d " + signed_number(value);
 }
 
-ScoopCard::ScoopCard(const model::Scoop& scoop, Learning& learning, std::int64_t now)
-    : Gtk::Box(Gtk::Orientation::VERTICAL, 8), m_scoop(scoop), m_learning(learning),
+ScoopCard::ScoopCard(const model::Scoop& scoop, Learning& learning, Details& details, std::int64_t now)
+    : Gtk::Box(Gtk::Orientation::VERTICAL, 8), m_scoop(scoop), m_learning(learning), m_details(details),
       m_gauge({[this](int stop) { m_learning.correct(m_scoop, stop); },
                [this] { m_learning.take_back_correction(m_scoop.id); },
                [this] { m_learning.read_gauge_again(); }}) {
@@ -63,18 +79,29 @@ ScoopCard::ScoopCard(const model::Scoop& scoop, Learning& learning, std::int64_t
         run += scoop.sentences[static_cast<std::size_t>(i)];
         for (const auto& d : scoop.disputes) {
             if (d.sentence != i) continue;
-            if (!run.empty()) add_text(run);
+            if (!run.empty()) add_text(*this, run);
             run.clear();
-            add_dispute(d.who_says);
+            add_dispute(*this, d.who_says);
         }
     }
-    if (!run.empty()) add_text(run);
+    if (!run.empty()) add_text(*this, run);
 
     m_source_line.add_css_class("source");
     wrap(m_source_line);
     append(m_source_line);
     refresh_times(now);
 
+    m_tell.add_css_class("ghost");
+    m_tell.add_css_class("small");
+    m_tell.set_halign(Gtk::Align::START);
+    m_tell.signal_clicked().connect([this] {
+        m_open = !m_open;
+        if (m_open) m_details.want(m_scoop);
+        refresh_more();
+    });
+    append(m_tell);
+    m_more.add_css_class("more");
+    append(m_more);
     append(m_gauge);
     add_choices();
 }
@@ -143,6 +170,7 @@ void ScoopCard::refresh_gauge() {
 
 void ScoopCard::refresh_choices() {
     refresh_gauge();
+    refresh_more();
     const auto& notes = m_learning.notes();
     const int thumb = model::notes::thumb_of(notes, m_scoop.id);
     paint_thumb(m_up, "scoops-thumb-up-symbolic", "More like this", thumb > 0);
@@ -205,14 +233,14 @@ void ScoopCard::show_comment(model::Notes::Id id, const model::Note& note) {
     m_comments.append(*box);
 }
 
-void ScoopCard::add_text(const std::string& text) {
+void ScoopCard::add_text(Gtk::Box& to, const std::string& text) {
     auto* l = Gtk::make_managed<Gtk::Label>(text);
     l->add_css_class("scoop-text");
     wrap(*l);
-    append(*l);
+    to.append(*l);
 }
 
-void ScoopCard::add_dispute(const std::string& who_says) {
+void ScoopCard::add_dispute(Gtk::Box& to, const std::string& who_says) {
     auto* row = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 10);
     row->add_css_class("disputed");
     auto* mark = Gtk::make_managed<Gtk::Label>("Disputed");
@@ -223,23 +251,54 @@ void ScoopCard::add_dispute(const std::string& who_says) {
     wrap(*l);
     l->set_hexpand(true);
     row->append(*l);
-    append(*row);
+    to.append(*row);
 }
 
 void ScoopCard::refresh_times(std::int64_t now) {
-    std::string out;
-    for (const auto& s : m_scoop.sources) {
-        const auto site = model::site(s.url);
-        if (site.empty()) continue;                      // never a link to anything but the web
-        if (!out.empty()) out += "   \u00b7   ";
-        out += "<a href=\"" + Glib::Markup::escape_text(s.url) + "\" title=\"" +
-               Glib::Markup::escape_text(Glib::Markup::escape_text(s.title)) + "\">" +
-               Glib::Markup::escape_text(site) + "</a> " +
-               model::when(now, s);
+    if (const auto out = source_links(m_scoop.sources, now); out != m_sources_markup) {
+        m_sources_markup = out;              // only when changed: keeps the keyboard's place on a link
+        m_source_line.set_markup(out);
     }
-    if (out == m_sources_markup) return;                 // keeps the keyboard's place on a link
-    m_sources_markup = out;
-    m_source_line.set_markup(out);
+    if (m_more_sources)
+        if (const auto d = m_details.get(m_scoop.id).detail)
+            if (const auto out = source_links(d->sources, now); out != m_more_sources->get_label().raw())
+                m_more_sources->set_markup(out);
+}
+
+void ScoopCard::refresh_more() {
+    const auto state = m_details.get(m_scoop.id);
+    // Trouble closes nothing and is not retried by itself: the button offers it.
+    const bool failed = !state.trouble.empty();
+    if (failed) m_open = false;              // so the next press asks again
+    m_tell.set_label(m_open ? "Show less" : failed ? "Try again" : "Tell me more");
+    m_tell.set_tooltip_text(state.detail ? "" : "Claude searches for a longer account of this story. "
+                                                "It costs a few cents, once.");
+    const std::string shown = !m_open && !failed ? "" : state.detail ? "detail" : state.doing + "\n" + state.trouble;
+    m_more.set_visible(m_open || failed);
+    if (shown == m_more_shown) return;
+    m_more_shown = shown;
+    m_more_sources = nullptr;
+    while (auto* c = m_more.get_first_child()) m_more.remove(*c);
+    if (!state.detail) {
+        if (!shown.empty()) add_text(m_more, failed ? state.trouble : state.doing + "\u2026");
+        return;
+    }
+    const auto& d = *state.detail;
+    for (int i = 0; i < static_cast<int>(d.paragraphs.size()); ++i) {
+        add_text(m_more, d.paragraphs[static_cast<std::size_t>(i)]);
+        for (const auto& e : d.disputes)
+            if (e.sentence == i) add_dispute(m_more, e.who_says);
+    }
+    const auto now = static_cast<std::int64_t>(std::time(nullptr));
+    m_more_sources = Gtk::make_managed<Gtk::Label>();
+    m_more_sources->add_css_class("source");
+    wrap(*m_more_sources);
+    m_more_sources->set_markup(source_links(d.sources, now));
+    m_more.append(*m_more_sources);
+    auto* by = Gtk::make_managed<Gtk::Label>("Written " + model::ago(now, d.time) + " by " + model::model_name(d.model) + ".");
+    by->add_css_class("card-sub");
+    wrap(*by);
+    m_more.append(*by);
 }
 
 }  // namespace scoops

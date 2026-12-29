@@ -75,6 +75,18 @@ std::vector<std::string> hidden_subjects(const Notes& n) {
     return out;
 }
 
+std::map<std::string, std::string> page_colors(const Notes& n) {
+    std::map<std::string, std::string> out;
+    for (const auto& [id, note] : n.all())
+        if (note.kind == Note::Kind::Color) out[note.text] = note.meaning;
+    return out;
+}
+
+bool anything_learned(const Notes& n) {
+    return std::any_of(n.all().begin(), n.all().end(),
+                       [](const auto& e) { return e.second.kind != Note::Kind::Color; });
+}
+
 std::vector<std::string> thumb_subjects(const Scoop& s) { return s.finer.empty() ? s.broad : s.finer; }
 
 std::string main_subject(const Scoop& s) {
@@ -258,6 +270,37 @@ bool set_weight(NoteJournal& j, Notes& n, const Weight& w, int value, std::int64
     }, key);
 }
 
+bool color(NoteJournal& j, Notes& n, const std::string& page, const std::string& value, std::int64_t now) {
+    std::optional<Notes::Id> old;
+    for (const auto& [id, note] : n.all())
+        if (note.kind == Note::Kind::Color && note.text == page) old = id;
+    std::optional<Note> next;
+    if (!value.empty()) {
+        next.emplace();
+        next->kind = Note::Kind::Color;
+        next->time = old ? n.get(*old)->time : now;      // the same color again is no step
+        next->text = page;
+        next->meaning = value;
+    }
+    const std::string label = "Page color", key = "color " + page;
+    if (old) return j.run(label, {*old}, [&] { n.put(*old, next); }, key);
+    if (!next) return false;
+    return j.run(label, {}, [&] {
+        const auto id = n.fresh_id();
+        n.put(id, next);
+        return std::vector<Notes::Id>{id};
+    }, key);
+}
+
+bool starting_colors(NoteJournal& j, Notes& n) {
+    std::vector<Notes::Id> ids;
+    for (const auto& [id, note] : n.all())
+        if (note.kind == Note::Kind::Color) ids.push_back(id);
+    return j.run("Starting colors", ids, [&] {
+        for (const auto id : ids) n.put(id, std::nullopt);
+    });
+}
+
 bool erase(NoteJournal& j, Notes& n, Notes::Id id) {
     if (!n.get(id)) return false;
     return j.run("Erase", {id}, [&] { n.put(id, std::nullopt); });
@@ -314,6 +357,8 @@ const std::vector<Verb>& verbs() {
         {"set the gauge",  [](NoteJournal& j, Notes& n, const Scoop& s) { correct(j, n, s, 1, std::nullopt, 9); }},
         {"edit meaning",   [](NoteJournal& j, Notes& n, const Scoop&) { edit_meaning(j, n, 1, "Something else."); }},
         {"set weight",     [](NoteJournal& j, Notes& n, const Scoop&) { set_weight(j, n, weights(n).front(), -4, 9); }},
+        {"page color",     [](NoteJournal& j, Notes& n, const Scoop&) { color(j, n, "importance", "sky", 9); }},
+        {"starting colors", [](NoteJournal& j, Notes& n, const Scoop&) { starting_colors(j, n); }},
         {"erase",          [](NoteJournal& j, Notes& n, const Scoop&) { erase(j, n, 1); }},
         {"erase subject",  [](NoteJournal& j, Notes& n, const Scoop&) { erase_subject(j, n, weights(n).front().subject); }},
         {"erase tone",     [](NoteJournal& j, Notes& n, const Scoop&) { erase_tone(j, n, 1); }},

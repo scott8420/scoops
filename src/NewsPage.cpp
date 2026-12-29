@@ -50,7 +50,7 @@ NewsPage::NewsPage(const std::string& id, const std::string& title, const std::s
     Glib::signal_timeout().connect_seconds(sigc::mem_fun(*this, &NewsPage::tick), 60);
 }
 
-void NewsPage::show_scoops(const std::vector<model::Scoop>& scoops, Learning& learning) {
+void NewsPage::show_scoops(const std::vector<model::Scoop>& scoops, Learning& learning, Details& details) {
     auto old = std::move(m_cards);
     m_cards.clear();
     const auto now = static_cast<std::int64_t>(std::time(nullptr));
@@ -61,7 +61,7 @@ void NewsPage::show_scoops(const std::vector<model::Scoop>& scoops, Learning& le
             card = *had;
             old.erase(had);
         } else {
-            card = Gtk::make_managed<ScoopCard>(s, learning, now);
+            card = Gtk::make_managed<ScoopCard>(s, learning, details, now);
             m_list.append(*card);
         }
         if (m_cards.empty()) m_list.reorder_child_at_start(*card);

@@ -123,6 +123,14 @@ class Handler(BaseHTTPRequestHandler):
             if mode == "drop":
                 return
             return self.end("refusal" if mode == "refusal" else "pause_turn", 41000, 600, 2)
+        if "longer account" in req["messages"][0]["content"]:
+            self.say(json.dumps({
+                "paragraphs": ["The first paragraph says what happened, in order, and who did it. It is made up, like everything here.",
+                               "The second gives the background and the numbers. One side counts 60,000 homes.",
+                               "The third says what is set to happen next, and what is not known."],
+                "disputes": [{"paragraph": 2, "who_says": "The city says 60,000. Residents say 41,000."}],
+                "sources": ["https://example.com/made-up"] + ([] if mode == "nolinks" else [HITS[0]["url"], HITS[1]["url"]])}))
+            return self.end("end_turn", 30000, 900, 0)
         news = NEWS[2:3] if mode == "nolinks" else NEWS
         self.say(json.dumps({"scoops": news}))
         self.end("end_turn", 43000, 2400, 0)

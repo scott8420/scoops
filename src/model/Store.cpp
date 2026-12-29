@@ -17,7 +17,7 @@ using nlohmann::json;
 
 namespace {
 
-constexpr int kVersion = 3;
+constexpr int kVersion = 4;
 
 constexpr const char* kSchema = R"sql(
 CREATE TABLE batches (
@@ -90,6 +90,25 @@ CREATE TABLE gauge (
   reason TEXT NOT NULL,
   views TEXT NOT NULL);
 PRAGMA user_version = 3;
+)sql";
+
+// s006. colors: a note of its own kind, kept apart because it is not learning.
+constexpr const char* kSchema4 = R"sql(
+CREATE TABLE colors (
+  id INTEGER PRIMARY KEY,
+  time INTEGER NOT NULL,
+  page TEXT NOT NULL UNIQUE,
+  color TEXT NOT NULL);
+CREATE TABLE details (
+  scoop INTEGER PRIMARY KEY REFERENCES scoops(id) ON DELETE CASCADE,
+  time INTEGER NOT NULL,
+  model TEXT NOT NULL,
+  paragraphs TEXT NOT NULL,
+  disputes TEXT NOT NULL,
+  sources TEXT NOT NULL);
+CREATE TRIGGER detail_is_final BEFORE UPDATE ON details
+BEGIN SELECT RAISE(ABORT, 'the longer account is final'); END;
+PRAGMA user_version = 4;
 )sql";
 
 constexpr const char* kKinds[] = {"comment", "up", "down", "hide", "set"};   // Note::Kind, in order
@@ -221,6 +240,7 @@ Store::Result<std::unique_ptr<Store>> Store::open(const fs::path& file) {
             if (version(db) == 0) exec(db, kSchema);          // asked again inside: the other
             if (version(db) == 1) exec(db, kSchema2);         // connection may have just done it
             if (version(db) == 2) exec(db, kSchema3);
+            if (version(db) == 3) exec(db, kSchema4);
             t.commit();
         }
         if (version(db) != kVersion) return std::unexpected("it was made by a newer Scoops");
@@ -295,6 +315,44 @@ Store::Result<std::optional<Scoop>> Store::scoop(std::int64_t id) const {
     }
 }
 
+Store::Result<std::optional<Detail>> Store::detail(std::int64_t scoop) const {
+    try {
+        Statement st(m_db, "SELECT time, model, paragraphs, disputes, sources FROM details WHERE scoop = ?");
+        if (!st.bind(1, scoop).step()) return std::nullopt;
+        Detail d;
+        d.scoop = scoop;
+        d.time = st.number(0);
+        d.model = st.text(1);
+        d.paragraphs = json::parse(st.text(2)).get<std::vector<std::string>>();
+        for (const auto& e : json::parse(st.text(3)))
+            d.disputes.push_back({e.at("paragraph").get<int>(), e.at("who_says").get<std::string>()});
+        for (const auto& e : json::parse(st.text(4)))
+            d.sources.push_back({e.at("title").get<std::string>(), e.at("url").get<std::string>(),
+                                 e.at("time").is_null() ? std::nullopt : std::optional(e.at("time").get<std::int64_t>()),
+                                 e.at("day_only").get<bool>()});
+        return d;
+    } catch (const std::exception& e) {
+        return std::unexpected(e.what());
+    }
+}
+
+std::string Store::add_detail(const Detail& d) {
+    try {
+        auto disputes = json::array(), sources = json::array();
+        for (const auto& e : d.disputes) disputes.push_back({{"paragraph", e.sentence}, {"who_says", e.who_says}});
+        for (const auto& s : d.sources)
+            sources.push_back({{"title", s.title}, {"url", s.url}, {"time", s.time ? json(*s.time) : json()},
+                               {"day_only", s.day_only}});
+        Statement(m_db, "INSERT INTO details (scoop, time, model, paragraphs, disputes, sources) "
+                        "VALUES (?, ?, ?, ?, ?, ?)")
+            .bind(1, d.scoop).bind(2, d.time).bind(3, d.model).bind(4, json(d.paragraphs).dump())
+            .bind(5, disputes.dump()).bind(6, sources.dump()).step();
+        return "";
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+}
+
 Store::Result<std::map<Notes::Id, Note>> Store::notes() const {
     try {
         std::map<Notes::Id, Note> out;
@@ -312,6 +370,15 @@ Store::Result<std::map<Notes::Id, Note>> Store::notes() const {
             if (!st.null(8)) n.gauge = static_cast<int>(st.number(8));
             out.emplace(st.number(0), std::move(n));
         }
+        Statement co(m_db, "SELECT id, time, page, color FROM colors");
+        while (co.step()) {
+            Note n;
+            n.kind    = Note::Kind::Color;
+            n.time    = co.number(1);
+            n.text    = co.text(2);
+            n.meaning = co.text(3);
+            out.emplace(co.number(0), std::move(n));
+        }
         Statement ev(m_db, "SELECT note, subject, axis, step, position FROM evidence ORDER BY id");
         while (ev.step())
             out.at(ev.number(0)).evidence.push_back({ev.text(1), ev.text(2) == "view" ? Axis::View : Axis::Interest,
@@ -327,7 +394,11 @@ std::string Store::put_note(Notes::Id id, const std::optional<Note>& note) {
         {
             Transaction t(m_db);
             Statement(m_db, "DELETE FROM notes WHERE id = ?").bind(1, id).step();    // its evidence goes too
-            if (note) {
+            Statement(m_db, "DELETE FROM colors WHERE id = ?").bind(1, id).step();
+            if (note && note->kind == Note::Kind::Color) {
+                Statement(m_db, "INSERT INTO colors (id, time, page, color) VALUES (?, ?, ?, ?)")
+                    .bind(1, id).bind(2, note->time).bind(3, note->text).bind(4, note->meaning).step();
+            } else if (note) {
                 Statement st(m_db, "INSERT INTO notes (id, kind, scoop, time, text, read, meaning, tone, gauge) "
                                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
                 st.bind(1, id).bind(2, std::string(kKinds[static_cast<int>(note->kind)]))

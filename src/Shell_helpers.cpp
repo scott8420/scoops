@@ -1,9 +1,12 @@
 #include "Shell.hpp"
 #include "ClaudeDialog.hpp"
+#include "ColorsDialog.hpp"
 #include "Log.hpp"
+#include "Look.hpp"
 #include "LearnedPage.hpp"
 #include "NewsPage.hpp"
 #include "model/Order.hpp"
+#include "model/Tint.hpp"
 
 #include <glibmm/main.h>
 #include <glibmm/miscutils.h>
@@ -25,13 +28,29 @@ void Shell::sync_nav() {
         m_nav_painting = true;
         if (auto* row = m_nav_list.get_row_at_index(static_cast<int>(i))) m_nav_list.select_row(*row);
         m_nav_painting = false;
-        const std::string tint = "tint-" + m_nav[i].tint;
+        const std::string tint = model::tint::css_class(page, page_color(page));
         if (tint == m_tint_class) return;
         if (!m_tint_class.empty()) remove_css_class(m_tint_class);
         add_css_class(tint);
         m_tint_class = tint;
         return;
     }
+}
+
+std::string Shell::page_color(const std::string& id) const {
+    if (const auto it = m_colors.find(id); it != m_colors.end() && model::tint::is_color(it->second)) return it->second;
+    for (const auto& e : m_nav) if (e.id == id) return e.tint;
+    return m_nav.back().tint;
+}
+
+void Shell::apply_colors() {
+    if (m_learning) m_colors = model::page_colors(m_learning->notes());
+    look::own_colors(m_colors);
+    sync_nav();
+    if (!m_colors_dialog) return;
+    std::map<std::string, std::string> all;
+    for (const auto& e : m_nav) if (!e.section) all[e.id] = page_color(e.id);
+    m_colors_dialog->show_colors(all, !m_colors.empty());
 }
 
 void Shell::open_store() {
@@ -55,6 +74,15 @@ void Shell::open_store() {
         m_learning->signal_needs_key().connect(sigc::mem_fun(*this, &Shell::on_claude));
         m_learning->signal_spent().connect(sigc::mem_fun(*this, &Shell::show_cost));
         m_learned->set_learning(*m_learning);
+        m_details = std::make_unique<Details>(file, *m_store);
+        m_details->set_asking([this] {
+            return Fetcher::Job{m_settings.news_model, model::tone_notes(m_learning->notes(), *m_store)};
+        });
+        m_details->signal_changed().connect([this] {
+            for (auto* p : {m_importance, m_interests}) p->refresh_choices();
+        });
+        m_details->signal_needs_key().connect(sigc::mem_fun(*this, &Shell::on_claude));
+        m_details->signal_spent().connect(sigc::mem_fun(*this, &Shell::show_cost));
     } else {
         if (auto lg = log::get(log::Area::Store)) lg->error("open: {}", store.error());
         set_status("Scoops could not open its story file: " + store.error() + ".");
@@ -107,12 +135,12 @@ void Shell::show_cards() {
     if (!m_learning) return;
     const auto scoops = passing();
     m_passing = passing_ids();
-    m_importance->show_scoops(model::order::importance(scoops), *m_learning);
+    m_importance->show_scoops(model::order::importance(scoops), *m_learning, *m_details);
     std::vector<model::order::Interest> likes;
     for (const auto& w : model::weights(m_learning->notes()))
         if (w.axis == model::Axis::Interest) likes.push_back({w.subject, w.value});
     m_hidden = model::hidden_subjects(m_learning->notes());
-    m_interests->show_scoops(model::order::interests(scoops, likes, m_hidden), *m_learning);
+    m_interests->show_scoops(model::order::interests(scoops, likes, m_hidden), *m_learning, *m_details);
     for (auto* p : {m_importance, m_interests}) {
         p->set_empty(!m_scoops.empty() && m_opposing ? "No story here reads Opposes."
                      : !m_scoops.empty()             ? "Every story today is on a subject you are not interested in."

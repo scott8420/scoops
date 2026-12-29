@@ -7,7 +7,7 @@
 #   ./uninstall.sh --purge         also remove settings and cache
 #
 # Removes exactly the paths in share/scoops/install-manifest.txt, and only
-# those inside the prefix. Your comments and what Scoops has learned
+# those inside the prefix. Your news, comments and page colors
 # (~/.local/share/scoops) are never removed; delete that folder yourself.
 set -euo pipefail
 

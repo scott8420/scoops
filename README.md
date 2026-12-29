@@ -14,10 +14,13 @@ learned shows everything taken from them, to edit or erase. The request that
 writes the news never sees any of it; the one thing it can be told is wording to
 avoid, quoted from an earlier story.
 
+Tell me more, on a story, searches for a longer account of it, once. Colors, in the
+menu, gives each page one of twelve colors or one of your own.
+
 It needs your own Claude API key, which it keeps in the GNOME keyring. The API is
 billed separately from a Claude subscription; the app shows an estimate of what
-each fetch cost. A comment is read by a small request of its own. It fetches only when you press Refresh, until you turn on
-fetching by itself.
+each fetch cost. A comment is read by a small request of its own. It
+fetches only when you press Refresh, until you turn on fetching by itself.
 
 ## Build and run
 
@@ -39,3 +42,9 @@ Ubuntu: `sudo apt install libgtkmm-4.0-dev libspdlog-dev libsqlite3-dev libsoup-
 ```
 
 gtkmm 4 and C++23, built on the Cairn starter. MIT license.
+
+## Icon
+
+An original drawing, MIT like the rest, based on the photo "'Livers' a young newsie"
+by Lewis W. Hine, National Child Labor Committee Collection, Library of Congress,
+[nclc 03541](https://www.loc.gov/resource/nclc.03541/) (public domain).
